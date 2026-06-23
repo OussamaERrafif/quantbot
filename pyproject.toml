@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quantbot"
+version = "0.1.0"
+description = "A quantitative trading system foundation"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "alpaca-trade-api>=3.2.0",
+  "fastapi>=0.111",
+  "jinja2>=3.1",
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "plotext>=5.3",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "redis>=5.0",
+  "requests>=2.32",
+  "rich>=13.7",
+  "scikit-learn>=1.5",
+  "sqlalchemy>=2.0",
+  "statsmodels>=0.14",
+  "uvicorn>=0.30",
+  "vaderSentiment>=3.3",
+  "yfinance>=0.2",
+]
+
+[project.optional-dependencies]
+backtest = ["backtrader>=1.9", "quantstats>=0.0.64", "vectorbt>=0.26"]
+ml = ["optuna>=3.6", "transformers>=4.43", "torch>=2.3", "xgboost>=2.1", "hmmlearn>=0.3"]
+execution = ["ccxt>=4.4", "psycopg[binary]>=3.2"]
+dev = ["pytest>=8.3", "ruff>=0.6", "mypy>=1.11"]
+all = ["quantbot[backtest,ml,execution,dev]"]
+
+[project.scripts]
+quantbot = "quantbot.main:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+addopts = "-q"

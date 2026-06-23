@@ -1,0 +1,32 @@
+QuantBot Run Summary
+====================
+
+Symbol       : {{ symbol }}
+Direction    : {{ signal.direction|upper }}
+Confidence   : {{ '%.4f'|format(signal.confidence) }}
+Price        : {{ '%.2f'|format(signal.price) if signal.price is not none else 'n/a' }}
+Signal ID    : {{ signal_id if signal_id is not none else 'n/a' }}
+Order ID     : {{ order_id if order_id is not none else 'n/a' }}
+Bar ID       : {{ bar_id if bar_id is not none else 'n/a' }}
+
+Signal Metadata
+{% for key, value in signal.metadata.items() %}
+- {{ key }}: {{ value }}
+{% endfor %}
+
+Backtest
+- Total Return: {{ '%.4f'|format(backtest.total_return) }}
+- Max Drawdown: {{ '%.4f'|format(backtest.max_drawdown) }}
+- Sharpe      : {{ '%.4f'|format(backtest.sharpe) }}
+{% if backtest.annual_turnover is defined and backtest.annual_turnover is not none %}
+- Turnover/yr : {{ '%.2f'|format(backtest.annual_turnover) }}
+- Cost Drag   : {{ '%.4f'|format(backtest.cost_drag) }}
+{% endif %}
+{% if backtest.walk_forward %}
+
+Walk-Forward Validation
+- Folds        : {{ backtest.walk_forward.folds|length }}
+- Mean Sharpe  : {{ '%.4f'|format(backtest.walk_forward.mean_sharpe) }}
+- Worst Drawdown: {{ '%.4f'|format(backtest.walk_forward.worst_drawdown) }}
+- Passed       : {{ 'YES' if backtest.walk_forward.passed else 'NO' }}
+{% endif %}

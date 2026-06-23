@@ -1,0 +1,30 @@
+QuantBot Universe Report
+========================
+
+Symbols       : {{ symbols|join(', ') }}
+Vol Percentile: {{ '%.4f'|format(metadata.vol_percentile) }}
+Regime Scalar : {{ '%.4f'|format(metadata.regime_scalar) }}
+Stop Scalar   : {{ '%.4f'|format(metadata.stop_scalar) }}
+Strategy Stop : {{ 'ACTIVE' if metadata.stop_scalar == 0.0 else 'inactive' }}
+Gross Exposure: {{ '%.4f'|format(metadata.gross_exposure) }}
+Net Exposure  : {{ '%.4f'|format(metadata.net_exposure) }}
+
+Positions
+{% for symbol, position in positions.items() %}
+- {{ symbol }}: {{ position.direction|upper }}  conf={{ '%.3f'|format(position.confidence) }}  price={{ '%.2f'|format(position.price) if position.price is not none else 'n/a' }}  fraction={{ '%.4f'|format(position.fraction) }}  qty={{ '%.4f'|format(position.quantity) }}{% if position.signal_id is not none %}  sig={{ position.signal_id }}{% endif %}{% if position.order_id is not none %}  order={{ position.order_id }}{% endif %}
+
+{% endfor %}
+Cross-Sectional Backtest (net of costs)
+- Total Return: {{ '%.4f'|format(backtest.total_return) }}
+- Max Drawdown: {{ '%.4f'|format(backtest.max_drawdown) }}
+- Sharpe      : {{ '%.4f'|format(backtest.sharpe) }}
+- Turnover/yr : {{ '%.2f'|format(backtest.annual_turnover) }}
+- Cost Drag   : {{ '%.4f'|format(backtest.cost_drag) }}
+{% if backtest.walk_forward %}
+
+Walk-Forward Validation
+- Folds        : {{ backtest.walk_forward.folds|length }}
+- Mean Sharpe  : {{ '%.4f'|format(backtest.walk_forward.mean_sharpe) }}
+- Worst Drawdown: {{ '%.4f'|format(backtest.walk_forward.worst_drawdown) }}
+- Passed       : {{ 'YES' if backtest.walk_forward.passed else 'NO' }}
+{% endif %}

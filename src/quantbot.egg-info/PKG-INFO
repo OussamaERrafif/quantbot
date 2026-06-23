@@ -1,0 +1,74 @@
+Metadata-Version: 2.4
+Name: quantbot
+Version: 0.1.0
+Summary: A quantitative trading system foundation
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: alpaca-trade-api>=3.2.0
+Requires-Dist: jinja2>=3.1
+Requires-Dist: numpy>=1.26
+Requires-Dist: pandas>=2.2
+Requires-Dist: pydantic>=2.7
+Requires-Dist: pydantic-settings>=2.3
+Requires-Dist: redis>=5.0
+Requires-Dist: requests>=2.32
+Requires-Dist: scikit-learn>=1.5
+Requires-Dist: sqlalchemy>=2.0
+Requires-Dist: statsmodels>=0.14
+Requires-Dist: yfinance>=0.2
+Provides-Extra: backtest
+Requires-Dist: backtrader>=1.9; extra == "backtest"
+Requires-Dist: quantstats>=0.0.64; extra == "backtest"
+Requires-Dist: vectorbt>=0.26; extra == "backtest"
+Provides-Extra: ml
+Requires-Dist: optuna>=3.6; extra == "ml"
+Requires-Dist: transformers>=4.43; extra == "ml"
+Requires-Dist: torch>=2.3; extra == "ml"
+Requires-Dist: xgboost>=2.1; extra == "ml"
+Requires-Dist: hmmlearn>=0.3; extra == "ml"
+Provides-Extra: execution
+Requires-Dist: ccxt>=4.4; extra == "execution"
+Requires-Dist: psycopg[binary]>=3.2; extra == "execution"
+Provides-Extra: dev
+Requires-Dist: pytest>=8.3; extra == "dev"
+Requires-Dist: ruff>=0.6; extra == "dev"
+Requires-Dist: mypy>=1.11; extra == "dev"
+Provides-Extra: all
+Requires-Dist: quantbot[backtest,dev,execution,ml]; extra == "all"
+
+# QuantBot Foundation
+
+A clean Python foundation for the AI quant trading blueprint in `text.md`.
+
+## What is included
+- venv-first Python project layout
+- typed settings and shared domain models
+- strategy, risk, backtest, execution, and data ingestion stubs
+- local environment and packaging setup
+
+## Quick start
+1. Create and activate a venv.
+2. Install the project in editable mode.
+3. Fill in `.env` from `.env.example`.
+4. Run the smoke entry point.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+quantbot
+```
+
+## Next foundation steps
+- wire real data adapters for Polygon, Alpaca, Marketaux, and FRED
+- connect TimescaleDB and Redis
+- implement one strategy end to end and backtest it
+- add broker-specific order routing and paper trading
+
+## Container
+Build and run with Docker when you want a sealed runtime.
+
+```powershell
+docker build -t quantbot .
+docker run --rm -it -e DATABASE_URL=sqlite:///quantbot.db quantbot quantbot describe
+```

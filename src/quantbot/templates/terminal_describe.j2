@@ -1,0 +1,39 @@
+QuantBot System Report
+======================
+
+Environment     : {{ environment }}
+Paper Trading   : {{ paper_trading }}
+Execution Venue : {{ execution_venue }}
+Database URL    : {{ database_url }}
+Rebalance Every : {{ rebalance_every }} bars
+
+Data Sources
+{% for name, desc in data_catalog.items() %}
+- {{ name }}: {{ desc }}
+{% endfor %}
+
+Data Hierarchy
+{% for tier, source in data_hierarchy.items() %}
+- {{ tier }}: {{ source }}
+{% endfor %}
+
+Strategy Catalog
+{% for name, meta in strategy_catalog.items() %}
+- {{ name }} [{{ meta.status }}]: {{ meta.description }}
+{% endfor %}
+
+Risk Limits
+{% for key, value in risk_limits.items() %}
+- {{ key }}: {{ value }}
+{% endfor %}
+
+Backtest Engine
+- Engine: {{ backtest_engine.engine }}
+- Mode: {{ backtest_engine.mode }}
+- Cost Model: {{ backtest_engine.cost_model }}
+- Fee / Slippage: {{ backtest_engine.default_fee_bps }}bps / {{ backtest_engine.default_slippage_bps }}bps
+- Validation: {{ backtest_engine.validation }}
+
+Components
+- Portfolio Allocator: {{ portfolio_allocator }}
+- State Store: {{ state_store }}
