@@ -148,16 +148,17 @@ class LiveDataService:
 
         query = " OR ".join(f"${s}" for s in symbols[:8]) or "$SPY"
         try:
+            params: dict[str, str | int] = {
+                "query": f"({query}) -is:retweet lang:en",
+                "max_results": max(10, min(limit, 100)),
+                "tweet.fields": "created_at,public_metrics",
+                "expansions": "author_id",
+                "user.fields": "username",
+            }
             response = requests.get(
                 "https://api.x.com/2/tweets/search/recent",
                 headers={"Authorization": f"Bearer {self.settings.x_bearer_token}"},
-                params={
-                    "query": f"({query}) -is:retweet lang:en",
-                    "max_results": max(10, min(limit, 100)),
-                    "tweet.fields": "created_at,public_metrics",
-                    "expansions": "author_id",
-                    "user.fields": "username",
-                },
+                params=params,
                 timeout=15,
             )
             response.raise_for_status()

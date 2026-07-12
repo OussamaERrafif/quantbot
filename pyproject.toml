@@ -53,6 +53,11 @@ quantbot = ["static/*", "templates/*", "db/migrations/*", "db/migrations/version
 line-length = 100
 src = ["src", "tests"]
 
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+disable_error_code = ["import-untyped"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 addopts = "-q"

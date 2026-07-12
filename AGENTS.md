@@ -1,0 +1,90 @@
+# AGENTS.md
+
+This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+# Install dependencies
+pip install -r requirements-dev.txt
+pip install -e .[dev]          # dev extras (pytest, ruff, mypy)
+pip install -e .[all]          # all optional extras
+
+# Run
+quantbot describe              # list available strategies
+quantbot run SPY               # run workflow for a symbol
+quantbot universe SPY QQQ IWM  # cross-sectional momentum across a universe
+quantbot terminal run AAPL     # terminal-rendered output
+quantbot terminal universe SPY QQQ IWM  # terminal-rendered universe report
+quantbot terminal live SPY QQQ NVDA --interval 15  # Bloomberg-style live terminal (rich TUI)
+quantbot trade SPY QQQ --interval 60  # real-time trading loop (quant ensemble + stochastic + sentiment)
+quantbot trade SPY --once      # single trade cycle, prints JSON decision summary
+quantbot web --port 8000       # live web dashboard (FastAPI + static/index.html)
+run_live.bat                   # Windows launcher: menu to pick web dashboard or live terminal
+run_live.bat web               # skip the menu (QB_PORT overrides port 8000)
+run_live.bat terminal SPY QQQ  # skip the menu, straight into the live terminal
+
+# Test
+pytest -q                      # all tests
+pytest -q tests/test_smoke.py::test_signal_mean_reversion  # single test
+
+# Lint / type-check
+ruff check src tests
+mypy src
+```
+
+## Architecture
+
+**QuantBot** is a quantitative trading system. The execution flow is a linear pipeline:
+
+```
+Data Pipeline → Signal Generation → Risk Engine → Portfolio Allocator → Backtest → Order Router
+```
+
+The central **`QuantBotApp`** (`src/quantbot/app.py`) is an IoC container that wires all components together. `TradingWorkflow.run_symbol()` (`src/quantbot/workflow.py`) drives a complete end-to-end execution of that pipeline.
+
+### Layer responsibilities
+
+| Layer | Location | Responsibility |
+|---|---|---|
+| Data | `data/adapters.py`, `data/pipeline.py` | Fetch OHLCV bars from yfinance/Alpaca/Marketaux/FRED |
+| Signals | `strategies/signals.py` | Compute `(SignalDirection, confidence)` — cross-sectional momentum (core), vol-normalized TSMOM, mean-reversion (ADF gate), pairs/cointegration, vol-regime filter, ensemble |
+| Risk | `risk/engine.py` | Volatility-targeted sizing (`TARGET_ANNUAL_VOL`); kill switches on drawdown, daily loss, leverage; regime scalar (high vol → cut risk). Limits configurable via settings |
+| Portfolio | `portfolio/allocator.py` | Convert signal + constraints → order quantity |
+| Backtest | `backtest/engine.py` | Vectorized equity curve with fee/slippage costs, Sharpe, max drawdown, walk-forward validation (research mode, not production sim) |
+| Execution | `execution/router.py` | Build `OrderIntent`, route to Alpaca paper/live |
+| Persistence | `db/repository.py` | SQLAlchemy 2.0 ORM → SQLite (default) or PostgreSQL |
+| State | `state/store.py` | Redis KV store with in-memory fallback for portfolio state |
+| Live data | `live.py` | `LiveDataService`: real quotes/intraday (yfinance), news (Marketaux → yfinance fallback, plus X cashtag posts when `X_BEARER_TOKEN` set), executions (Alpaca → local DB fallback) |
+| Sentiment | `sentiment.py` | VADER + financial lexicon headline scoring; per-symbol aggregation; bounded confidence tilt for the trader |
+| Live trading | `trader.py`, `execution/paper.py` | `LiveTrader` loop (ensemble + stochastic + sentiment → risk-sized orders); `PaperBroker` instant fills with position/PnL accounting, `AlpacaBroker` when keys set |
+| Live UIs | `terminal_live.py`, `web.py` + `static/index.html` | Bloomberg-style rich TUI and FastAPI dashboard, both fed by `LiveDataService` |
+
+Portfolio state (cash, peak equity) persists to Redis when available, else to `quantbot_state.json` (only when wired via `QuantBotApp`; bare `QuantBotStateStore()` stays in-memory for tests).
+
+### Domain models (`src/quantbot/models.py`)
+
+All core types are `@dataclass(slots=True)`:
+- `MarketBar` — OHLCV row
+- `Signal(symbol, direction, confidence, price?, metadata?)`
+- `OrderIntent(symbol, direction, quantity, order_type, limit_price?)`
+- `PortfolioState(cash, equity, exposure, drawdown)`
+- `SignalDirection` — `Enum("long", "short", "flat")`
+
+### Configuration
+
+Settings are Pydantic `BaseSettings` loaded from `.env` (see `.env.example`). Key vars: `ALPACA_API_KEY`, `ALPACA_API_SECRET`, `ALPACA_BASE_URL`, `DATABASE_URL` (default: `sqlite:///quantbot.db`), `REDIS_URL` (default: `redis://localhost:6379/0`). Risk knobs: `TARGET_ANNUAL_VOL` (0.12), `MAX_POSITION_SIZE` (0.10), `DAILY_LOSS_LIMIT` (0.02), `MAX_DRAWDOWN_LIMIT` (0.10), `MAX_LEVERAGE` (1.5), `STARTING_EQUITY` (10000), `MAX_GROSS_EXPOSURE` (1.0), `MAX_NET_EXPOSURE` (1.0), `MAX_SECTOR_EXPOSURE` (0.3), `REBALANCE_EVERY` (21). Data hierarchy: `PRIMARY_DATA_SOURCE` (yfinance), `FALLBACK_DATA_SOURCE` (alpaca) — fetched via `DataPipeline.fetch_history()`, which normalizes vendor column schemas.
+
+Access via `from quantbot.settings import get_settings` (cached with `@lru_cache`).
+
+### CLI & rendering
+
+`cli.py` uses `argparse`. Terminal output is rendered via Jinja2 templates in `src/quantbot/templates/`. JSON output is also available for all commands.
+
+### Strategy registry
+
+`strategies/registry.py` holds strategy metadata. Adding a strategy means registering it there and implementing a signal function with signature `(bars: list[MarketBar]) -> tuple[SignalDirection, float]`.
+
+### Testing
+
+`tests/test_smoke.py` covers all layers with fixtures that inject mock adapters/brokers. Tests are fast; no live network calls required.

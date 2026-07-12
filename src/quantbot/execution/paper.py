@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from ..models import OrderIntent, PortfolioState, SignalDirection
 from ..settings import Settings
@@ -143,7 +143,8 @@ class AlpacaBroker:
 
     def position_quantity(self, symbol: str) -> float:
         try:
-            return float(self.api.get_open_position(symbol).qty)
+            position = cast(Any, self.api.get_open_position(symbol))
+            return float(position.qty)
         except Exception:
             return 0.0
 
@@ -152,14 +153,14 @@ class AlpacaBroker:
         from alpaca.trading.requests import MarketOrderRequest
 
         side = OrderSide.BUY if order.direction is SignalDirection.LONG else OrderSide.SELL
-        submitted = self.api.submit_order(
+        submitted = cast(Any, self.api.submit_order(
             MarketOrderRequest(
                 symbol=order.symbol,
                 qty=round(order.quantity, 4),
                 side=side,
                 time_in_force=TimeInForce.DAY,
             )
-        )
+        ))
         logger.info(
             "alpaca order submitted: %s %s %.4f (id %s)",
             side.value, order.symbol, order.quantity, submitted.id,

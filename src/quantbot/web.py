@@ -1,15 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets as _secrets
-import asyncio
 import time
 import traceback
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn, cast
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect, status
@@ -291,9 +291,11 @@ def create_app(
         for p in positions:
             last = prices.get(p["symbol"])
             p["last"] = last
-            qty, avg = float(p["quantity"]), float(p["avg_price"])
-            p["unrealized_pnl"] = round((float(last) - avg) * qty, 2) if last else None
-            p["market_value"] = round(float(last) * qty, 2) if last else None
+            qty = float(cast(Any, p["quantity"]))
+            avg = float(cast(Any, p["avg_price"]))
+            last_number = cast(Any, last)
+            p["unrealized_pnl"] = round((float(last_number) - avg) * qty, 2) if last else None
+            p["market_value"] = round(float(last_number) * qty, 2) if last else None
         state = app_bot.state_store.load_portfolio_state()
         return {
             "positions": positions,

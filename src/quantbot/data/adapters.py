@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 import pandas as pd
 import requests
@@ -84,7 +84,7 @@ class MarketDataAdapters:
             timeframe=_parse_alpaca_timeframe(timeframe),
             limit=limit,
         )
-        bars = data_client.get_stock_bars(request)
+        bars = cast(Any, data_client.get_stock_bars(request))
         return pd.DataFrame(bars.df).sort_index()
 
     def parse_marketaux_news(self, payload: dict[str, Any]) -> pd.DataFrame:
@@ -116,15 +116,16 @@ class MarketDataAdapters:
             raise ValueError("Marketaux API key is required for live news fetches")
 
         http = session or requests.Session()
+        params: dict[str, str | int] = {
+            "symbols": symbol,
+            "filter_entities": "true",
+            "language": "en",
+            "limit": limit,
+            "api_token": token,
+        }
         response = http.get(
             "https://api.marketaux.com/v1/news/all",
-            params={
-                "symbols": symbol,
-                "filter_entities": True,
-                "language": "en",
-                "limit": limit,
-                "api_token": token,
-            },
+            params=params,
             timeout=30,
         )
         response.raise_for_status()

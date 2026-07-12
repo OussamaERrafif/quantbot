@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from rich import box
 from rich.align import Align
@@ -172,8 +172,9 @@ class BloombergTerminal:
             for row in rows:
                 last = quote_prices.get(row["symbol"])
                 row["last"] = last
-                qty, avg = float(row["quantity"]), float(row["avg_price"])
-                row["unrealized_pnl"] = (float(last) - avg) * qty if last else None
+                qty = float(cast(Any, row["quantity"]))
+                avg = float(cast(Any, row["avg_price"]))
+                row["unrealized_pnl"] = (float(cast(Any, last)) - avg) * qty if last else None
             self.positions = rows
             state = self.app.state_store.load_portfolio_state()
             self.portfolio = {
@@ -216,7 +217,7 @@ class BloombergTerminal:
             ("HIGH", "right"), ("LOW", "right"),
             ("VOLUME", "right"), ("INTRADAY", "left"),
         ):
-            table.add_column(col, justify=justify, no_wrap=True)
+            table.add_column(col, justify=cast(Any, justify), no_wrap=True)
 
         for quote in self.quotes:
             if quote.get("error"):
@@ -308,7 +309,7 @@ class BloombergTerminal:
             ("TICKER", "left"), ("QTY", "right"), ("AVG", "right"),
             ("LAST", "right"), ("uP&L", "right"), ("rP&L", "right"),
         ):
-            table.add_column(col, justify=justify, no_wrap=True)
+            table.add_column(col, justify=cast(Any, justify), no_wrap=True)
 
         if not self.positions:
             table.add_row(Text("no open positions — start: quantbot trade SPY QQQ", style=DIM),
@@ -342,7 +343,7 @@ class BloombergTerminal:
             ("QTY", "right"), ("TYPE", "left"), ("LIMIT", "right"),
             ("FILLED", "right"), ("STATUS", "left"),
         ):
-            table.add_column(col, justify=justify, no_wrap=True)
+            table.add_column(col, justify=cast(Any, justify), no_wrap=True)
 
         orders = self.executions.get("orders", [])
         if not orders:

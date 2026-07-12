@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -51,7 +51,7 @@ class BacktestEngine:
         drawdown = equity_curve / rolling_peak - 1.0
         sharpe = 0.0
         std_val = strategy_returns.std(ddof=0)
-        std = float(std_val) if np.isscalar(std_val) else 0.0
+        std = float(cast(Any, std_val)) if np.isscalar(std_val) else 0.0
         if std > 0:
             sharpe = float(np.sqrt(252.0) * strategy_returns.mean() / std)
 
@@ -91,7 +91,7 @@ class BacktestEngine:
         drawdown = equity_curve / rolling_peak - 1.0
         sharpe = 0.0
         std_val = portfolio_returns.std(ddof=0)
-        std = float(std_val) if np.isscalar(std_val) else 0.0
+        std = float(cast(Any, std_val)) if np.isscalar(std_val) else 0.0
         if std > 0:
             sharpe = float(np.sqrt(252.0) * portfolio_returns.mean() / std)
 
