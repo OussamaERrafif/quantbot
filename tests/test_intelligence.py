@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from quantbot.intelligence.analytics import portfolio_analytics
+from quantbot.intelligence.breadth import correlation_matrix, market_breadth
 from quantbot.intelligence.daytrading import (
     breakout_component,
     day_trade_setup,
@@ -191,3 +192,33 @@ def test_portfolio_analytics():
     assert result["positions"][0]["over_limit"] is True
     assert result["sector_allocation"]["Banks"] > result["sector_allocation"]["Telecom"]
     assert any("cap" in w for w in result["warnings"])
+
+
+# ------------------------------------------------------------------ breadth
+
+def test_correlation_matrix_shape_and_pairs():
+    histories = {
+        "AAA": trending_frame(seed=1),
+        "BBB": trending_frame(seed=2),
+        "CCC": choppy_frame(seed=3),
+    }
+    result = correlation_matrix(histories, lookback=30)
+    assert result["symbols"] == ["AAA", "BBB", "CCC"]
+    assert len(result["matrix"]) == 3
+    assert len(result["matrix"][0]) == 3
+    assert result["average"] is not None
+    assert {"a", "b", "correlation"} <= set(result["highest_pair"])
+    assert {"a", "b", "correlation"} <= set(result["lowest_pair"])
+
+
+def test_market_breadth_tiles_and_empty_input():
+    histories = {
+        "UP": trending_frame(drift=0.006, seed=4),
+        "DOWN": trending_frame(drift=-0.004, seed=5),
+    }
+    result = market_breadth(histories)
+    assert result["total"] == 2
+    assert result["tiles"]["advancers"] + result["tiles"]["decliners"] + result["tiles"]["unchanged"] == 2
+    assert "pct_above_sma50" in result["tiles"]
+    assert all({"symbol", "change_pct", "new_high", "new_low"} <= set(row) for row in result["per_symbol"])
+    assert market_breadth({}) == {"total": 0, "tiles": {}, "per_symbol": []}

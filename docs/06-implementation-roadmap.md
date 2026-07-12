@@ -49,11 +49,11 @@ scoped to be shippable increments; within a phase, items are ordered by
 | 4.2 | ✅ Intraday scanner (`intelligence/intraday.py`): session VWAP, opening-range break, volume profile (POC + 70% value area), late-session volume confirmation; `/api/scanner?mode=intraday&interval=5m|15m` (cached bars) + 5M/15M buttons on the Scanner tab; plans flatten by session close | 04 | High |
 | 4.3 | ✅ Event-study backtest (`intelligence/eventstudy.py`): replays each day-suite component over history, pools signed +1/+3/+5d forward returns, publishes per-component hit rates + advisory confidence multipliers via `/api/eventstudy` (rate-limited). Guardrail kept: calibration is published, never auto-applied | 04 | High |
 | 4.4 | ✅ Diff-based quote table (rows patched in place, selection/scroll survive refresh); watchlist chips with remove/select; typeahead symbol search over curated US catalog (`markets/us.py`) + BVC catalog via `/api/search` | 02 | High |
-| 4.5 | Persona onboarding (beginner/active/pro presets) + educational tooltips | 02 §3 | Medium |
-| 4.6 | WebSocket streaming for quotes/positions | 03 §2 | Medium |
-| 4.7 | Correlation matrix + market breadth endpoints & UI | 04 | Medium |
-| 4.8 | Multi-timeframe chart grid + indicator overlays | 02 | Medium |
-| 4.9 | Command palette; dashboard layout customization (needs auth) | 02 | Medium-Low |
+| 4.5 | ✅ Persona onboarding: first-run beginner/active/pro chooser, persisted header selector, persona-filtered tabs, density toggle, metric tooltips on generated stat tiles | 02 §3 | Medium |
+| 4.6 | ✅ WebSocket streaming via `/ws/stream` for quotes, positions, and venue status; dashboard consumes stream with polling fallback and reconnect on watchlist changes | 03 §2 | Medium |
+| 4.7 | ✅ Correlation matrix + market breadth (`intelligence/breadth.py`), `/api/breadth` endpoint, and Breadth dashboard tab with rolling matrix, highest/lowest pairs, advance/decline, SMA participation, and 20D highs/lows | 04 | Medium |
+| 4.8 | ✅ Multi-timeframe chart grid tab (1D/5D/1M/6M) with EMA20/EMA50 and volume overlays using the existing intraday endpoint | 02 | Medium |
+| 4.9 | ✅ Command palette (Ctrl-K), `/` symbol-search focus, numeric tab jumps, and persisted dense layout preference | 02 | Medium-Low |
 
 ## Phase 5 — Scale & Differentiation (opportunistic)
 

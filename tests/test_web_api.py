@@ -65,6 +65,26 @@ def test_api_eventstudy(client):
     assert client.get("/api/eventstudy?symbols=SPY&threshold=2").status_code == 422
 
 
+def test_api_breadth(client):
+    payload = client.get("/api/breadth?symbols=SPY,QQQ,IWM&lookback=30").json()
+    assert payload["symbols"] == ["SPY", "QQQ", "IWM"]
+    assert payload["correlation"]["lookback"] == 30
+    assert len(payload["correlation"]["matrix"]) == 3
+    assert payload["breadth"]["total"] == 3
+    assert {"advancers", "decliners", "pct_above_sma50"} <= set(payload["breadth"]["tiles"])
+    assert client.get("/api/breadth?symbols=SPY&lookback=5").status_code == 422
+
+
+def test_ws_stream_snapshot(client):
+    with client.websocket_connect("/ws/stream?symbols=SPY,QQQ&interval=5") as ws:
+        payload = ws.receive_json()
+    assert payload["type"] == "snapshot"
+    assert payload["symbols"] == ["SPY", "QQQ"]
+    assert {q["symbol"] for q in payload["quotes"]} == {"SPY", "QQQ"}
+    assert "positions" in payload
+    assert {m["venue"] for m in payload["markets"]} == {"us", "casablanca"}
+
+
 def test_api_search(client):
     payload = client.get("/api/search?q=msf").json()
     assert payload["results"][0]["symbol"] == "MSFT"
@@ -98,6 +118,23 @@ def test_dashboard_metals_assets(client):
     html = client.get("/").text
     assert 'data-tab="metals"' in html
     assert "Gold–Silver Relative Value" in html
+
+
+def test_dashboard_breadth_assets(client):
+    html = client.get("/").text
+    assert 'data-tab="breadth"' in html
+    assert 'id="br-input"' in html
+    assert "runBreadth" in html
+
+
+def test_dashboard_phase4_assets(client):
+    html = client.get("/").text
+    assert 'id="persona-select"' in html
+    assert 'id="cmd-overlay"' in html
+    assert 'data-tab="charts"' in html
+    assert "restartStream" in html
+    assert "loadChartGrid" in html
+    assert "openCommandPalette" in html
 
 
 def test_api_morocco_macro(client):

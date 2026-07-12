@@ -143,8 +143,25 @@
   .hm { display: flex; gap: 6px; flex-wrap: wrap; }
   .hm .tile { min-width: 84px; flex: 1; border-radius: 3px; padding: 8px 10px; color: #fff; font-size: 12px; }
   .hm .tile .p { font-size: 11px; opacity: .9; }
+  .corr td { min-width: 64px; text-align: center; font-weight: 700; }
+  .corr th { text-align: center; }
+  .corr th:first-child, .corr td:first-child { text-align: left; position: sticky; left: 0; z-index: 1; }
+  .corr td:first-child { background: var(--surface); color: var(--amber); }
+  .chart-grid { display: grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap: 10px; }
+  .mini-chart { height: 230px; min-height: 230px; position: relative; }
+  .palette-box { background: var(--surface); border: 1px solid var(--border); border-top: 2px solid var(--amber); border-radius: 4px; width: min(620px, 92vw); padding: 12px; }
+  .palette-box input { width: 100%; padding: 9px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-family: var(--mono); margin-bottom: 8px; }
+  .cmd-list { max-height: 360px; overflow-y: auto; }
+  .cmd { width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; background: transparent; color: var(--text); border: 1px solid transparent; text-align: left; }
+  .cmd:hover, .cmd.active { border-color: var(--amber); background: var(--surface2); filter: none; }
+  .cmd small { color: var(--muted); }
+  .tip { cursor: help; border-bottom: 1px dotted var(--muted); }
+  .dense .card { padding: 8px 10px; margin-bottom: 8px; }
+  .dense th, .dense td { padding: 4px 8px; }
+  .hidden-by-persona { display: none !important; }
 
   @media (max-width: 1100px) { .live-grid, .grid3, .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .chart-grid { grid-template-columns: 1fr; } }
   @media (max-width: 700px) { .content { padding: 10px 8px; } .mkt-status { gap: 8px; } }
 
   /* login overlay */
@@ -166,6 +183,13 @@
     <span id="mkt-ma"><span class="dot closed"></span>CASABLANCA <b id="mkt-ma-state">…</b></span>
     <span>LOCAL <b id="mkt-local">--:--:--</b></span>
     <span id="feed-state" class="blink" style="color:var(--green);">● FEED</span>
+    <select id="persona-select" aria-label="Dashboard persona" title="Dashboard persona" style="max-width:150px;">
+      <option value="beginner">Beginner</option>
+      <option value="active">Active</option>
+      <option value="pro">Professional</option>
+    </select>
+    <button class="ghost" id="density-toggle" aria-label="Toggle dense layout" title="Toggle dense layout">DENSE</button>
+    <button class="ghost" id="cmd-open" aria-label="Open command palette" title="Open command palette">CTRL-K</button>
     <button class="ghost" id="theme-toggle" aria-label="Toggle light/dark theme" title="Toggle theme">◐ THEME</button>
   </div>
 </div>
@@ -175,6 +199,8 @@
   <button class="tab" role="tab" aria-selected="false" data-tab="insights">Insights</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="morocco">Morocco / Maroc</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="metals">Metals</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="breadth">Breadth</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="charts">Charts</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="run">Workflow</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="universe">Universe</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="system">System</button>
@@ -187,6 +213,24 @@
     <input type="password" id="login-password" placeholder="Password" aria-label="Password" autocomplete="current-password" />
     <div class="err" id="login-error"></div>
     <button id="login-submit" style="width:100%;">SIGN IN</button>
+  </div>
+</div>
+
+<div class="overlay" id="persona-overlay" role="dialog" aria-modal="true" aria-label="Choose dashboard persona">
+  <div class="palette-box">
+    <h3 style="font-size:12px;color:var(--amber);letter-spacing:.1em;margin-bottom:10px;">DASHBOARD PERSONA</h3>
+    <div class="grid3">
+      <button data-persona-choice="beginner">BEGINNER<br><small>Live + insights</small></button>
+      <button data-persona-choice="active">ACTIVE<br><small>Scanner + alerts</small></button>
+      <button data-persona-choice="pro">PRO<br><small>Research tools</small></button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="cmd-overlay" role="dialog" aria-modal="true" aria-label="Command palette">
+  <div class="palette-box">
+    <input id="cmd-input" placeholder="Search commands, tabs, or symbols..." aria-label="Command search" autocomplete="off" />
+    <div class="cmd-list" id="cmd-list"></div>
   </div>
 </div>
 
@@ -312,6 +356,30 @@
     <div id="mt-out"><div class="loading">loading precious-metals sleeve…</div></div>
   </div>
 
+  <!-- ============ BREADTH ============ -->
+  <div class="panel" id="panel-breadth" role="tabpanel">
+    <div class="input-row">
+      <input id="br-input" placeholder="Symbols (e.g. SPY, QQQ, IWM, AAPL, MSFT)" aria-label="Breadth symbols" />
+      <select id="br-lookback" aria-label="Correlation lookback">
+        <option value="20">20D</option>
+        <option value="63" selected>63D</option>
+        <option value="126">126D</option>
+        <option value="252">252D</option>
+      </select>
+      <button id="br-run">ANALYZE</button>
+    </div>
+    <div id="br-out"><div class="note">Correlation shows how tightly the watchlist is moving together; breadth shows participation across advancers, decliners, moving averages, and fresh 20-day extremes.</div></div>
+  </div>
+
+  <!-- ============ CHART GRID ============ -->
+  <div class="panel" id="panel-charts" role="tabpanel">
+    <div class="input-row">
+      <input id="grid-symbol" placeholder="Symbol (e.g. SPY)" aria-label="Chart grid symbol" />
+      <button id="grid-run">LOAD GRID</button>
+    </div>
+    <div id="grid-out" class="chart-grid"></div>
+  </div>
+
   <!-- ============ OTHER PANELS ============ -->
   <div class="panel" id="panel-run" role="tabpanel"></div>
   <div class="panel" id="panel-universe" role="tabpanel"></div>
@@ -322,6 +390,23 @@
 <script>
 const $ = id => document.getElementById(id);
 const panels = { run: $('panel-run'), universe: $('panel-universe'), system: $('panel-system'), raw: $('raw-json') };
+const PERSONA_TABS = {
+  beginner: ['live', 'insights', 'morocco'],
+  active: ['live', 'scanner', 'insights', 'morocco', 'metals', 'breadth', 'charts'],
+  pro: ['live', 'scanner', 'insights', 'morocco', 'metals', 'breadth', 'charts', 'run', 'universe', 'system', 'raw'],
+};
+const METRIC_HELP = {
+  'ADX': 'Average Directional Index: trend strength. Higher values mean a cleaner directional trend.',
+  'A/D Ratio': 'Advancers divided by decliners. A high reading means participation is broad.',
+  'Above SMA50': 'Share of symbols trading above their 50-day simple moving average.',
+  'Avg Correlation': 'Average pairwise return correlation across the selected basket.',
+  'Drawdown': 'Drop from the portfolio peak. Risk controls cut exposure when this rises.',
+  'Exposure': 'Gross market exposure as a share of current equity.',
+  'Max Drawdown': 'Worst peak-to-trough loss in the backtest window.',
+  'Sharpe': 'Risk-adjusted return. Higher is better; below 1 is usually weak.',
+  'Risk scalar': 'Regime multiplier applied to target risk. Lower means the macro gate is cautious.',
+  'R:R': 'Reward-to-risk based on target distance divided by stop distance.',
+};
 async function api(path) {
   const r = await fetch(path);
   if (r.status === 401) { showLogin(); throw new Error('authentication required'); }
@@ -330,6 +415,28 @@ async function api(path) {
     throw new Error(body.detail || body.error || (r.status + ' ' + r.statusText));
   }
   return r.json();
+}
+
+function activateTab(name) {
+  const tab = document.querySelector(`.tab[data-tab="${name}"]`);
+  if (!tab || tab.classList.contains('hidden-by-persona')) return;
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t === tab)));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  $('panel-' + name).classList.add('active');
+  if (name === 'morocco' && !window._maLoaded) loadMorocco();
+  if (name === 'metals' && !window._mtLoaded) loadMetals();
+  if (name === 'breadth' && !window._brLoaded) runBreadth();
+  if (name === 'charts' && !window._gridLoaded) loadChartGrid();
+}
+
+function installMetricTooltips(root=document) {
+  root.querySelectorAll('.label').forEach(el => {
+    const key = Object.keys(METRIC_HELP).find(k => el.textContent.trim().toLowerCase().startsWith(k.toLowerCase()));
+    if (!key || el.dataset.tip) return;
+    el.dataset.tip = METRIC_HELP[key];
+    el.title = METRIC_HELP[key];
+    el.classList.add('tip');
+  });
 }
 
 // ---------- auth ----------
@@ -378,14 +485,41 @@ applyTheme(localStorage.getItem('qb-theme') || 'dark');
 $('theme-toggle').addEventListener('click', () =>
   applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'));
 
+// ---------- persona, density, tooltips ----------
+function applyPersona(persona) {
+  const allowed = new Set(PERSONA_TABS[persona] || PERSONA_TABS.active);
+  localStorage.setItem('qb-persona', persona);
+  $('persona-select').value = persona;
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.classList.toggle('hidden-by-persona', !allowed.has(tab.dataset.tab));
+  });
+  const active = document.querySelector('.tab[aria-selected="true"]');
+  if (!active || active.classList.contains('hidden-by-persona')) activateTab(allowed.has('live') ? 'live' : [...allowed][0]);
+}
+
+function applyDensity(dense) {
+  document.body.classList.toggle('dense', dense);
+  $('density-toggle').classList.toggle('on', dense);
+  localStorage.setItem('qb-density', dense ? 'dense' : 'normal');
+}
+
+$('persona-select').addEventListener('change', e => applyPersona(e.target.value));
+$('density-toggle').addEventListener('click', () => applyDensity(!document.body.classList.contains('dense')));
+$('persona-overlay').addEventListener('click', e => {
+  const choice = e.target.closest('[data-persona-choice]')?.dataset.personaChoice;
+  if (!choice) return;
+  applyPersona(choice);
+  localStorage.setItem('qb-persona-seen', '1');
+  $('persona-overlay').classList.remove('show');
+});
+applyPersona(localStorage.getItem('qb-persona') || 'active');
+applyDensity(localStorage.getItem('qb-density') === 'dense');
+if (!localStorage.getItem('qb-persona-seen')) $('persona-overlay').classList.add('show');
+
 // ---------- tabs ----------
 $('tabs').addEventListener('click', e => {
   const tab = e.target.closest('.tab'); if (!tab) return;
-  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t === tab)));
-  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-  $('panel-' + tab.dataset.tab).classList.add('active');
-  if (tab.dataset.tab === 'morocco' && !window._maLoaded) loadMorocco();
-  if (tab.dataset.tab === 'metals' && !window._mtLoaded) loadMetals();
+  activateTab(tab.dataset.tab);
 });
 
 // ---------- live: state ----------
@@ -407,6 +541,8 @@ function getMoroccoUniverse() {
 getMoroccoUniverse().catch(() => {});
 $('scan-input').value = watchlist.join(', ');
 $('ins-input').value = watchlist.join(', ');
+$('br-input').value = watchlist.join(', ');
+$('grid-symbol').value = selected || watchlist[0] || 'SPY';
 
 // ---------- watchlist chips + symbol search (4.4) ----------
 function renderWatchChips() {
@@ -429,6 +565,9 @@ function applyWatchlist(next) {
   localStorage.setItem('qb-watchlist', watchlist.join(','));
   if (!watchlist.includes(selected)) selectSymbol(watchlist[0]);
   renderWatchChips();
+  $('br-input').value = watchlist.join(', ');
+  if (!watchlist.includes($('grid-symbol').value.trim().toUpperCase())) $('grid-symbol').value = watchlist[0];
+  restartStream();
   refreshQuotes(); refreshNews(); refreshHeatmap();
 }
 
@@ -477,6 +616,41 @@ function sparkHTML(values) {
   return `<span class="spark${dn}">` + vals.map(v => chars[Math.round((v-lo)/span*7)]).join('') + '</span>';
 }
 
+function renderQuotePayload(d) {
+  feedOk(true);
+  const tbody = $('quotes-table').querySelector('tbody');
+  const wanted = new Set((d.quotes || []).map(q => q.symbol));
+  for (const tr of [...tbody.rows]) {
+    if (!wanted.has(tr.dataset.sym)) tr.remove();
+  }
+  const rowBySym = {};
+  for (const tr of tbody.rows) rowBySym[tr.dataset.sym] = tr;
+
+  for (const q of d.quotes || []) {
+    lastQuotes[q.symbol] = q;
+    let tr = rowBySym[q.symbol];
+    if (!tr) {
+      tr = tbody.insertRow();
+      tr.dataset.sym = q.symbol;
+      tr.addEventListener('click', () => selectSymbol(q.symbol));
+    }
+    tr.className = 'clickable' + (q.symbol === selected ? ' selected' : '');
+    if (q.error) { tr.innerHTML = `<td>${esc(q.symbol)}</td><td colspan="8" class="red">${esc(q.error)}</td>`; continue; }
+    const up = (q.change ?? 0) >= 0, cls = up ? 'green' : 'red', arrow = up ? '▲' : '▼';
+    const html = `
+      <td style="font-weight:700;">${esc(q.symbol)}</td>
+      <td class="amber" style="font-weight:700;">${fmtSymbolMoney(q.symbol, q.last)}</td>
+      <td class="${cls}">${arrow} ${q.change==null?'---':(q.change>=0?'+':'')+fmtSymbolMoney(q.symbol, q.change)}</td>
+      <td class="${cls}">${q.change_pct==null?'---':(q.change_pct>=0?'+':'')+fmt(q.change_pct)}%</td>
+      <td>${fmtSymbolMoney(q.symbol, q.open)}</td><td>${fmtSymbolMoney(q.symbol, q.high)}</td><td>${fmtSymbolMoney(q.symbol, q.low)}</td>
+      <td>${fmtInt(q.volume)}</td>
+      <td style="text-align:left;">${sparkHTML(q.spark)}</td>`;
+    if (tr.innerHTML !== html) tr.innerHTML = html;
+  }
+  $('quotes-updated').textContent = '· updated ' + new Date().toLocaleTimeString();
+  updateChartHead();
+}
+
 // ---------- live: quotes ----------
 async function refreshQuotes() {
   try {
@@ -519,16 +693,19 @@ async function refreshQuotes() {
   } catch (e) { feedOk(false, e.message); }
 }
 
-async function refreshMarkets() {
-  try {
-    const d = await api('/api/markets');
-    for (const v of d.venues || []) {
+function renderMarketStatusPayload(d) {
+  for (const v of d.venues || []) {
       const el = v.venue === 'us' ? $('mkt-us') : v.venue === 'casablanca' ? $('mkt-ma') : null;
       if (!el) continue;
       el.querySelector('b').textContent = (v.status || '?').toUpperCase();
       const dot = el.querySelector('.dot');
       dot.className = 'dot ' + ({'open':'open','pre-market':'pre','after-hours':'after','pre-open':'pre','closing-auction':'auction','trading-at-last':'auction'}[v.status] || 'closed');
     }
+}
+
+async function refreshMarkets() {
+  try {
+    renderMarketStatusPayload(await api('/api/markets'));
   } catch (e) { /* header status is non-critical */ }
 }
 
@@ -574,6 +751,7 @@ async function refreshHeatmap() {
 function selectSymbol(sym) {
   selected = sym;
   localStorage.setItem('qb-selected', sym);
+  $('grid-symbol').value = sym;
   renderWatchChips();
   document.querySelectorAll('#quotes-table tbody tr').forEach(tr => {
     tr.classList.toggle('selected', tr.dataset.sym === sym);
@@ -713,6 +891,79 @@ async function refreshChart() {
   }
 }
 
+// ================== CHART GRID ==================
+let gridCharts = [];
+
+function emaPoints(points, length) {
+  const out = [];
+  const k = 2 / (length + 1);
+  let ema = null;
+  for (const p of points) {
+    const value = p.c ?? p.close ?? p.value;
+    if (value == null) continue;
+    ema = ema == null ? value : value * k + ema * (1 - k);
+    out.push({ time: p.ts ?? p.time, value: ema });
+  }
+  return out;
+}
+
+async function loadChartGrid() {
+  window._gridLoaded = true;
+  const symbol = $('grid-symbol').value.trim().toUpperCase() || selected || 'SPY';
+  $('grid-symbol').value = symbol;
+  const out = $('grid-out');
+  out.innerHTML = '<div class="loading">loading chart grid...</div>';
+  gridCharts.forEach(c => { try { c.remove(); } catch (_) {} });
+  gridCharts = [];
+  const ranges = [
+    ['1D', '1d', '5m'],
+    ['5D', '5d', '15m'],
+    ['1M', '1mo', '1h'],
+    ['6M', '6mo', '1d'],
+  ];
+  try {
+    const payloads = await Promise.all(ranges.map(([, period, interval]) =>
+      api(`/api/intraday/${symbol}?period=${period}&interval=${interval}`).catch(e => ({ error: e.message }))
+    ));
+    out.innerHTML = '';
+    const LWC = window.LightweightCharts;
+    const p = chartPalette();
+    payloads.forEach((d, idx) => {
+      const [label] = ranges[idx];
+      const shell = document.createElement('div');
+      shell.className = 'card';
+      shell.innerHTML = `<h3>${esc(symbol)} ${label} <span class="src">EMA20 / EMA50 / volume</span></h3><div class="mini-chart" id="grid-chart-${idx}"></div>`;
+      out.appendChild(shell);
+      const el = shell.querySelector('.mini-chart');
+      if (d.error) { el.innerHTML = `<div class="error-banner">${esc(d.error)}</div>`; return; }
+      const pts = (d.points || []).filter(pt => pt.ts != null && pt.c != null);
+      const bars = pts.map(pt => ({ time: pt.ts, open: pt.o ?? pt.c, high: pt.h ?? pt.c, low: pt.l ?? pt.c, close: pt.c }));
+      const chart = LWC.createChart(el, {
+        autoSize: true,
+        layout: { background: { type: 'solid', color: p.bg }, textColor: p.text, fontFamily: "'Cascadia Code', Consolas, monospace", fontSize: 10, attributionLogo: false },
+        grid: { vertLines: { color: p.grid }, horzLines: { color: p.grid } },
+        rightPriceScale: { borderColor: p.border },
+        timeScale: { borderColor: p.border, timeVisible: !['6M'].includes(label), secondsVisible: false },
+      });
+      const candles = chart.addSeries(LWC.CandlestickSeries, { upColor: p.up, downColor: p.dn, wickUpColor: p.up, wickDownColor: p.dn, borderVisible: false });
+      const ema20 = chart.addSeries(LWC.LineSeries, { color: p.accent, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+      const ema50 = chart.addSeries(LWC.LineSeries, { color: p.text, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+      const volume = chart.addSeries(LWC.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
+      chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false });
+      candles.setData(bars);
+      ema20.setData(emaPoints(pts, 20));
+      ema50.setData(emaPoints(pts, 50));
+      volume.setData(pts.map(pt => ({ time: pt.ts, value: pt.v ?? 0, color: (pt.c ?? 0) >= (pt.o ?? pt.c ?? 0) ? 'rgba(47,213,117,.30)' : 'rgba(255,77,77,.30)' })));
+      chart.timeScale().fitContent();
+      gridCharts.push(chart);
+    });
+  } catch (e) {
+    out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`;
+  }
+}
+$('grid-run').addEventListener('click', loadChartGrid);
+$('grid-symbol').addEventListener('keydown', e => { if (e.key === 'Enter') loadChartGrid(); });
+
 // ---------- live: news ----------
 async function refreshNews() {
   try {
@@ -762,6 +1013,39 @@ async function refreshExecs() {
 }
 
 // ---------- live: positions ----------
+function renderPositionsPayload(d) {
+  const strip = $('portfolio-strip');
+  const pf = d.portfolio;
+  if (pf) {
+    const cyc = d.last_cycle;
+    strip.innerHTML =
+      `<span>CASH <b class="amber">${fmtMoney(pf.cash)}</b></span>` +
+      `<span>EQUITY <b class="amber">${fmtMoney(pf.equity)}</b></span>` +
+      `<span>EXPOSURE <b>${(pf.exposure*100).toFixed(1)}%</b></span>` +
+      `<span>DRAWDOWN <b class="${pf.drawdown > 0.05 ? 'red' : ''}">${(pf.drawdown*100).toFixed(2)}%</b></span>` +
+      (cyc ? `<span>TRADER CYCLE <b>#${cyc.cycle}</b> ${cyc.halted ? '<b class="red">HALTED</b>' : '<b class="green">OK</b>'} @ ${String(cyc.started||'').slice(11,19)}</span>` : '<span>TRADER <b class="yellow">not running</b> - start with: quantbot trade SPY QQQ</span>');
+  } else {
+    strip.innerHTML = '<span>no portfolio yet - run <b>quantbot trade SPY --once</b></span>';
+  }
+  const tbody = $('pos-table').querySelector('tbody');
+  tbody.innerHTML = '';
+  if (!(d.positions || []).length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:left;color:var(--muted);">no open positions</td></tr>';
+    return;
+  }
+  for (const p of d.positions || []) {
+    const tr = tbody.insertRow();
+    const upnl = p.unrealized_pnl, rpnl = p.realized_pnl;
+    tr.innerHTML = `
+      <td style="font-weight:700;">${esc(p.symbol)}</td>
+      <td class="${p.quantity >= 0 ? 'green' : 'red'}">${fmt(p.quantity, 4)}</td>
+      <td>${fmtSymbolMoney(p.symbol, p.avg_price)}</td><td class="amber">${fmtSymbolMoney(p.symbol, p.last)}</td>
+      <td>${fmtSymbolMoney(p.symbol, p.market_value)}</td>
+      <td class="${upnl >= 0 ? 'green' : 'red'}">${upnl == null ? '---' : (upnl >= 0 ? '+' : '') + fmtSymbolMoney(p.symbol, upnl)}</td>
+      <td class="${rpnl >= 0 ? 'green' : 'red'}">${rpnl == null ? '---' : (rpnl >= 0 ? '+' : '') + fmtSymbolMoney(p.symbol, rpnl)}</td>`;
+  }
+}
+
 async function refreshPositions() {
   try {
     const d = await api('/api/positions');
@@ -797,6 +1081,46 @@ async function refreshPositions() {
         <td class="${rpnl >= 0 ? 'green' : 'red'}">${rpnl == null ? '—' : (rpnl >= 0 ? '+' : '') + fmtSymbolMoney(p.symbol, rpnl)}</td>`;
     }
   } catch (e) { $('pos-src').innerHTML = `<span class="badge fail">err</span>`; }
+}
+
+// ---------- live: websocket stream ----------
+let streamSocket = null;
+let streamConnected = false;
+let streamRetry = null;
+
+function streamUrl() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}/ws/stream?symbols=${encodeURIComponent(watchlist.join(','))}&interval=12`;
+}
+
+function restartStream() {
+  if (!('WebSocket' in window)) return;
+  if (streamRetry) clearTimeout(streamRetry);
+  if (streamSocket) {
+    streamSocket.onclose = null;
+    try { streamSocket.close(); } catch (_) {}
+  }
+  try {
+    streamSocket = new WebSocket(streamUrl());
+    streamSocket.onopen = () => { streamConnected = true; feedOk(true); };
+    streamSocket.onmessage = event => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'snapshot') {
+        renderQuotePayload({ quotes: msg.quotes || [] });
+        renderPositionsPayload(msg.positions || {});
+        renderMarketStatusPayload({ venues: msg.markets || [] });
+        $('pos-src').innerHTML = '<span class="badge local">stream</span>';
+      }
+    };
+    streamSocket.onerror = () => { streamConnected = false; };
+    streamSocket.onclose = () => {
+      streamConnected = false;
+      streamRetry = setTimeout(restartStream, 10_000);
+    };
+  } catch (_) {
+    streamConnected = false;
+    streamRetry = setTimeout(restartStream, 15_000);
+  }
 }
 
 // ================== SCANNER ==================
@@ -1067,6 +1391,109 @@ async function loadMetals() {
   } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
 }
 
+// ================== BREADTH ==================
+function corrColor(value) {
+  if (value == null) return 'var(--surface2)';
+  const base = [90, 100, 110];
+  const hi = value >= 0 ? [180, 95, 6] : [21, 101, 192];
+  const p = Math.min(1, Math.abs(value));
+  const c = base.map((b, i) => Math.round(b + (hi[i] - b) * p));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+function boolBadge(value) {
+  if (value == null) return '<span class="muted">---</span>';
+  return `<span class="badge ${value ? 'pass' : 'flat'}">${value ? 'YES' : 'NO'}</span>`;
+}
+
+function renderCorrelation(corr) {
+  const symbols = corr.symbols || [];
+  if (!symbols.length || !(corr.matrix || []).length) {
+    const note = document.createElement('div');
+    note.className = 'note';
+    note.textContent = 'Need at least two usable price histories for a correlation matrix.';
+    return note;
+  }
+  const t = document.createElement('table');
+  t.className = 'corr';
+  t.innerHTML = '<thead><tr><th></th>' + symbols.map(s => `<th>${esc(s)}</th>`).join('') + '</tr></thead>';
+  const tb = t.createTBody();
+  corr.matrix.forEach((row, i) => {
+    const tr = tb.insertRow();
+    tr.insertCell().textContent = symbols[i];
+    row.forEach(v => {
+      const td = tr.insertCell();
+      td.textContent = v == null ? '---' : Number(v).toFixed(2);
+      td.style.background = corrColor(v);
+      td.style.color = '#fff';
+    });
+  });
+  const wrap = document.createElement('div');
+  wrap.className = 'scroll-x';
+  wrap.appendChild(t);
+  return wrap;
+}
+
+async function runBreadth() {
+  window._brLoaded = true;
+  const symbols = $('br-input').value.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean);
+  if (symbols.length < 1) return;
+  const btn = $('br-run'), out = $('br-out');
+  btn.disabled = true; btn.textContent = 'ANALYZING...';
+  out.innerHTML = '<div class="loading">fetching histories and computing breadth...</div>';
+  try {
+    const lookback = $('br-lookback').value;
+    const d = await api(`/api/breadth?symbols=${symbols.join(',')}&lookback=${lookback}`);
+    panels.raw.textContent = JSON.stringify(d, null, 2);
+    out.innerHTML = '';
+
+    const br = d.breadth || {}, tiles = br.tiles || {}, corr = d.correlation || {};
+    const sg = document.createElement('div'); sg.className = 'grid3';
+    sg.append(
+      stat('Advancers / Decliners', `${tiles.advancers ?? 0} / ${tiles.decliners ?? 0}`),
+      stat('A/D Ratio', tiles.advance_decline_ratio ?? (tiles.decliners === 0 ? 'no decliners' : '---')),
+      stat('Average Change', tiles.avg_change_pct != null ? `${fmt(tiles.avg_change_pct)}%` : '---', tiles.avg_change_pct >= 0 ? 'green' : 'red'),
+      stat('Above SMA50', tiles.pct_above_sma50 != null ? `${fmt(tiles.pct_above_sma50, 1)}%` : '---'),
+      stat('20D Highs / Lows', `${tiles.new_20d_highs ?? 0} / ${tiles.new_20d_lows ?? 0}`),
+      stat('Avg Correlation', corr.average != null ? Number(corr.average).toFixed(2) : '---'),
+    );
+    out.appendChild(card('Market Breadth', sg));
+
+    const pairGrid = document.createElement('div'); pairGrid.className = 'grid3';
+    const hi = corr.highest_pair, lo = corr.lowest_pair;
+    pairGrid.append(
+      stat('Lookback', `${corr.lookback ?? lookback}D`),
+      stat('Highest Pair', hi ? `${esc(hi.a)} / ${esc(hi.b)} (${Number(hi.correlation).toFixed(2)})` : '---'),
+      stat('Lowest Pair', lo ? `${esc(lo.a)} / ${esc(lo.b)} (${Number(lo.correlation).toFixed(2)})` : '---'),
+    );
+    out.appendChild(card('Correlation Summary', pairGrid));
+    out.appendChild(card('Rolling Correlation Matrix', renderCorrelation(corr)));
+
+    const t = document.createElement('table');
+    t.innerHTML = '<thead><tr><th>Ticker</th><th>Chg%</th><th>Above 20D</th><th>Above 50D</th><th>Above 200D</th><th>20D High</th><th>20D Low</th></tr></thead>';
+    const tb = t.createTBody();
+    for (const r of br.per_symbol || []) {
+      const tr = tb.insertRow();
+      const cls = (r.change_pct ?? 0) >= 0 ? 'green' : 'red';
+      tr.innerHTML = `
+        <td style="font-weight:700;">${esc(r.symbol)}</td>
+        <td class="${cls}">${r.change_pct == null ? '---' : (r.change_pct >= 0 ? '+' : '') + fmt(r.change_pct) + '%'}</td>
+        <td>${boolBadge(r.above_sma20)}</td><td>${boolBadge(r.above_sma50)}</td><td>${boolBadge(r.above_sma200)}</td>
+        <td>${boolBadge(r.new_high)}</td><td>${boolBadge(r.new_low)}</td>`;
+    }
+    const wrap = document.createElement('div'); wrap.className = 'scroll-x'; wrap.appendChild(t);
+    out.appendChild(card('Per-Symbol Breadth', wrap));
+
+    if (Object.keys(d.errors || {}).length) {
+      out.insertAdjacentHTML('beforeend', `<div class="error-banner">failed: ${esc(Object.entries(d.errors).map(([k,v])=>k+': '+v).join(' | '))}</div>`);
+    }
+  } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
+  finally { btn.disabled = false; btn.textContent = 'ANALYZE'; }
+}
+$('br-run').addEventListener('click', runBreadth);
+$('br-input').addEventListener('keydown', e => { if (e.key === 'Enter') runBreadth(); });
+$('br-lookback').addEventListener('change', () => { if (window._brLoaded) runBreadth(); });
+
 // ================== ALERTS ==================
 const ALERT_KIND_LABEL = {
   price_above: 'price ≥', price_below: 'price ≤',
@@ -1136,15 +1563,103 @@ $('alerts-table').addEventListener('click', async e => {
   } catch (_) {}
 });
 
+// ================== COMMAND PALETTE ==================
+let cmdItems = [];
+let cmdActive = 0;
+
+function buildCommands() {
+  const tabCommands = [...document.querySelectorAll('.tab:not(.hidden-by-persona)')].map(tab => ({
+    label: `Open ${tab.textContent.trim()}`,
+    hint: 'tab',
+    run: () => activateTab(tab.dataset.tab),
+  }));
+  const symbolCommands = watchlist.map(sym => ({
+    label: `Select ${sym}`,
+    hint: 'symbol',
+    run: () => selectSymbol(sym),
+  }));
+  return [
+    ...tabCommands,
+    ...symbolCommands,
+    { label: 'Run scanner', hint: 'action', run: () => { activateTab('scanner'); runScan(); } },
+    { label: 'Generate insights', hint: 'action', run: () => { activateTab('insights'); runInsights(); } },
+    { label: 'Analyze breadth', hint: 'action', run: () => { activateTab('breadth'); runBreadth(); } },
+    { label: 'Load chart grid', hint: 'action', run: () => { activateTab('charts'); loadChartGrid(); } },
+    { label: 'Toggle dense layout', hint: 'layout', run: () => applyDensity(!document.body.classList.contains('dense')) },
+    { label: 'Switch persona: Beginner', hint: 'persona', run: () => applyPersona('beginner') },
+    { label: 'Switch persona: Active', hint: 'persona', run: () => applyPersona('active') },
+    { label: 'Switch persona: Professional', hint: 'persona', run: () => applyPersona('pro') },
+  ];
+}
+
+function renderCommands() {
+  const q = $('cmd-input').value.trim().toLowerCase();
+  cmdItems = buildCommands().filter(item => !q || item.label.toLowerCase().includes(q) || item.hint.includes(q)).slice(0, 30);
+  cmdActive = Math.min(cmdActive, Math.max(0, cmdItems.length - 1));
+  $('cmd-list').innerHTML = cmdItems.map((item, i) =>
+    `<button class="cmd ${i === cmdActive ? 'active' : ''}" data-cmd="${i}"><span>${esc(item.label)}</span><small>${esc(item.hint)}</small></button>`
+  ).join('') || '<div class="note">No commands found.</div>';
+}
+
+function openCommandPalette() {
+  $('cmd-overlay').classList.add('show');
+  $('cmd-input').value = '';
+  cmdActive = 0;
+  renderCommands();
+  $('cmd-input').focus();
+}
+
+function closeCommandPalette() {
+  $('cmd-overlay').classList.remove('show');
+}
+
+function runCommand(index=cmdActive) {
+  const item = cmdItems[index];
+  if (!item) return;
+  closeCommandPalette();
+  item.run();
+}
+
+$('cmd-open').addEventListener('click', openCommandPalette);
+$('cmd-input').addEventListener('input', () => { cmdActive = 0; renderCommands(); });
+$('cmd-list').addEventListener('click', e => {
+  const idx = e.target.closest('[data-cmd]')?.dataset.cmd;
+  if (idx != null) runCommand(Number(idx));
+});
+$('cmd-overlay').addEventListener('click', e => { if (e.target === $('cmd-overlay')) closeCommandPalette(); });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openCommandPalette();
+    return;
+  }
+  if ($('cmd-overlay').classList.contains('show')) {
+    if (e.key === 'Escape') closeCommandPalette();
+    if (e.key === 'ArrowDown') { e.preventDefault(); cmdActive = Math.min(cmdActive + 1, cmdItems.length - 1); renderCommands(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); cmdActive = Math.max(cmdActive - 1, 0); renderCommands(); }
+    if (e.key === 'Enter') { e.preventDefault(); runCommand(); }
+    return;
+  }
+  if (/^[1-9]$/.test(e.key) && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+    const visibleTabs = [...document.querySelectorAll('.tab:not(.hidden-by-persona)')];
+    const tab = visibleTabs[Number(e.key) - 1];
+    if (tab) activateTab(tab.dataset.tab);
+  }
+  if (e.key === '/' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+    e.preventDefault();
+    $('symbol-search').focus();
+  }
+});
+
 // ---------- clocks & refresh loops ----------
 setInterval(() => { $('mkt-local').textContent = new Date().toLocaleTimeString(); }, 1000);
-refreshQuotes(); refreshNews(); refreshExecs(); refreshChart(); refreshPositions(); refreshMarkets(); refreshHeatmap(); loadAlerts();
-setInterval(refreshQuotes, 12_000);
+refreshQuotes(); refreshNews(); refreshExecs(); refreshChart(); refreshPositions(); refreshMarkets(); refreshHeatmap(); loadAlerts(); restartStream();
+setInterval(() => { if (!streamConnected) refreshQuotes(); }, 12_000);
 setInterval(refreshChart, 30_000);
 setInterval(refreshNews, 90_000);
 setInterval(refreshExecs, 30_000);
-setInterval(refreshPositions, 20_000);
-setInterval(refreshMarkets, 60_000);
+setInterval(() => { if (!streamConnected) refreshPositions(); }, 20_000);
+setInterval(() => { if (!streamConnected) refreshMarkets(); }, 60_000);
 setInterval(refreshHeatmap, 60_000);
 setInterval(checkAlerts, 20_000);
 
@@ -1157,6 +1672,7 @@ function card(title, body) {
 function stat(label, value, cls) {
   const s = document.createElement('div'); s.className = 'stat';
   s.innerHTML = `<div class="label">${label}</div><div class="value ${cls||''}">${value ?? '—'}</div>`;
+  installMetricTooltips(s);
   return s;
 }
 

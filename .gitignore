@@ -10,4 +10,7 @@ htmlcov/
 .DS_Store
 quantbot_state.json
 *.db
-quantbot_state.json
+*.db-shm
+*.db-wal
+*.log
+nul

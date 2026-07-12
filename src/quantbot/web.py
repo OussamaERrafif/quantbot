@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import secrets as _secrets
+import asyncio
 import time
 import traceback
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import NoReturn
 
 import pandas as pd
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,6 +21,7 @@ from .alerts import AlertCenter, AlertError
 from .app import QuantBotApp
 from .cache import TTLCache
 from .intelligence.analytics import portfolio_analytics
+from .intelligence.breadth import correlation_matrix, market_breadth
 from .intelligence.daytrading import day_trade_setup
 from .intelligence.eventstudy import event_study
 from .intelligence.insights import InsightEngine
@@ -51,7 +53,14 @@ logger = logging.getLogger("quantbot.web")
 # Paths reachable without a session when auth is enabled
 PUBLIC_PATHS = {"/", "/healthz", "/metrics", "/api/login", "/api/logout", "/api/me"}
 # Expensive endpoints get a per-IP rate limit regardless of auth
-HEAVY_PREFIXES = ("/api/run", "/api/universe", "/api/scanner", "/api/insights", "/api/eventstudy")
+HEAVY_PREFIXES = (
+    "/api/run",
+    "/api/universe",
+    "/api/scanner",
+    "/api/insights",
+    "/api/eventstudy",
+    "/api/breadth",
+)
 
 
 @dataclass(slots=True)
@@ -271,6 +280,32 @@ def create_app(
             request.state.cache_status = "hit" if hit else "miss"
         return value
 
+    def positions_payload(app_bot: QuantBotApp) -> dict:
+        positions = app_bot.repository.list_positions()
+        symbols = [str(p["symbol"]) for p in positions]
+        prices = {
+            q["symbol"]: q.get("last")
+            for q in (cached_quotes(None, symbols) if symbols else [])
+            if not q.get("error")
+        }
+        for p in positions:
+            last = prices.get(p["symbol"])
+            p["last"] = last
+            qty, avg = float(p["quantity"]), float(p["avg_price"])
+            p["unrealized_pnl"] = round((float(last) - avg) * qty, 2) if last else None
+            p["market_value"] = round(float(last) * qty, 2) if last else None
+        state = app_bot.state_store.load_portfolio_state()
+        return {
+            "positions": positions,
+            "portfolio": {
+                "cash": state.cash,
+                "equity": state.equity,
+                "exposure": state.exposure,
+                "drawdown": state.drawdown,
+            } if state else None,
+            "last_cycle": app_bot.state_store.get("trader:last_cycle"),
+        }
+
     regime_filter = RegimeFilter(settings)  # app-scoped: macro fetch cache survives requests
 
     def _fetch_histories(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], dict[str, str]]:
@@ -361,6 +396,39 @@ def create_app(
             },
         }
 
+    # ------------------------------------------------------------- websockets
+
+    @app.websocket("/ws/stream")
+    async def ws_stream(websocket: WebSocket, symbols: str = "", interval: float = 12.0):
+        if settings.auth_enabled:
+            role = verify_token(auth_secret, websocket.cookies.get(SESSION_COOKIE, ""))
+            if role is None or not role_satisfies(role, "viewer"):
+                await websocket.close(code=1008)
+                return
+
+        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if not sym_list:
+            sym_list = ["SPY"]
+        sym_list = list(dict.fromkeys(sym_list))[:50]
+        delay = max(5.0, min(float(interval or 12.0), 60.0))
+
+        await websocket.accept()
+        try:
+            while True:
+                await websocket.send_json(
+                    {
+                        "type": "snapshot",
+                        "ts": time.time(),
+                        "symbols": sym_list,
+                        "quotes": cached_quotes(None, sym_list),
+                        "positions": positions_payload(bot),
+                        "markets": [venue_status(code) for code in list_venues()],
+                    }
+                )
+                await asyncio.sleep(delay)
+        except WebSocketDisconnect:
+            return
+
     # ------------------------------------------------------------- endpoints
 
     @app.get("/api/describe")
@@ -442,30 +510,7 @@ def create_app(
     @app.get("/api/positions")
     def api_positions(app_bot: QuantBotApp = Depends(get_bot)):
         try:
-            positions = app_bot.repository.list_positions()
-            symbols = [str(p["symbol"]) for p in positions]
-            prices = {
-                q["symbol"]: q.get("last")
-                for q in (cached_quotes(None, symbols) if symbols else [])
-                if not q.get("error")
-            }
-            for p in positions:
-                last = prices.get(p["symbol"])
-                p["last"] = last
-                qty, avg = float(p["quantity"]), float(p["avg_price"])
-                p["unrealized_pnl"] = round((float(last) - avg) * qty, 2) if last else None
-                p["market_value"] = round(float(last) * qty, 2) if last else None
-            state = app_bot.state_store.load_portfolio_state()
-            return {
-                "positions": positions,
-                "portfolio": {
-                    "cash": state.cash,
-                    "equity": state.equity,
-                    "exposure": state.exposure,
-                    "drawdown": state.drawdown,
-                } if state else None,
-                "last_cycle": app_bot.state_store.get("trader:last_cycle"),
-            }
+            return positions_payload(app_bot)
         except Exception as e:
             logger.error("positions failed: %s\n%s", e, traceback.format_exc())
             internal_error(f"positions failed: {e}")
@@ -521,6 +566,21 @@ def create_app(
             internal_error(f"event study failed: {e}")
         result["errors"].update(errors)
         return result
+
+    @app.get("/api/breadth")
+    def api_breadth(symbols: str = Query(...), lookback: int = Query(63, ge=10, le=252)):
+        sym_list = parse_symbols(symbols)
+        histories, errors = _fetch_histories(sym_list)
+        try:
+            return {
+                "symbols": sym_list,
+                "correlation": correlation_matrix(histories, lookback=lookback),
+                "breadth": market_breadth(histories),
+                "errors": errors,
+            }
+        except Exception as e:
+            logger.error("breadth failed: %s\n%s", e, traceback.format_exc())
+            internal_error(f"breadth failed: {e}")
 
     @app.get("/api/insights")
     def api_insights(
