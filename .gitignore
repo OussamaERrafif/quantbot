@@ -9,3 +9,5 @@ htmlcov/
 .env
 .DS_Store
 quantbot_state.json
+*.db
+quantbot_state.json

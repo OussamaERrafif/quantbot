@@ -3,11 +3,13 @@ README.md
 pyproject.toml
 src/quantbot/__init__.py
 src/quantbot/app.py
+src/quantbot/cache.py
 src/quantbot/cli.py
 src/quantbot/live.py
 src/quantbot/main.py
 src/quantbot/models.py
 src/quantbot/rendering.py
+src/quantbot/security.py
 src/quantbot/sentiment.py
 src/quantbot/settings.py
 src/quantbot/terminal_live.py
@@ -25,6 +27,7 @@ src/quantbot/backtest/engine.py
 src/quantbot/data/__init__.py
 src/quantbot/data/adapters.py
 src/quantbot/data/pipeline.py
+src/quantbot/data/providers.py
 src/quantbot/db/__init__.py
 src/quantbot/db/models.py
 src/quantbot/db/repository.py
@@ -32,7 +35,11 @@ src/quantbot/execution/__init__.py
 src/quantbot/execution/paper.py
 src/quantbot/execution/router.py
 src/quantbot/intelligence/__init__.py
+src/quantbot/intelligence/analytics.py
+src/quantbot/intelligence/daytrading.py
 src/quantbot/intelligence/indicators.py
+src/quantbot/intelligence/insights.py
+src/quantbot/intelligence/swing.py
 src/quantbot/markets/__init__.py
 src/quantbot/markets/base.py
 src/quantbot/markets/casablanca.py
@@ -45,4 +52,10 @@ src/quantbot/state/store.py
 src/quantbot/strategies/__init__.py
 src/quantbot/strategies/registry.py
 src/quantbot/strategies/signals.py
+tests/test_cache_security.py
+tests/test_intelligence.py
+tests/test_markets.py
+tests/test_providers.py
 tests/test_smoke.py
+tests/test_web_api.py
+tests/test_web_auth.py

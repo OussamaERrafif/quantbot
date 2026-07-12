@@ -60,6 +60,8 @@ capability (addressed in Phase 1).
   single background refresher task; later, WebSocket push (see doc 03).
 - **Expected impact**: ~10× fewer vendor calls, consistent sub-100 ms API reads.
 - **Complexity**: Low–Medium. **Business value**: High. **Priority: High**
+- **Status**: **Fixed in Phase 2** — `cache.py` TTL cache with single-flight,
+  wired to quotes/bars/news/history endpoints with `X-Cache` headers.
 
 #### A4. No schema migrations — **High**
 - **Current issue**: `Base.metadata.create_all()` scattered at call sites
@@ -148,11 +150,11 @@ platform tomorrow. Ordered by severity.
 
 | # | Finding | Severity | Status / Remediation |
 |---|---|---|---|
-| S1 | No authentication on API or dashboard (A2) | **Critical** (hosted) / Low (localhost) | Roadmap Phase 2: session auth + RBAC + rate limiting |
+| S1 | No authentication on API or dashboard (A2) | **Critical** (hosted) / Low (localhost) | **Fixed in Phase 2** — HMAC-signed session cookies, viewer/trader/admin RBAC, login rate limiting (`QB_AUTH_ENABLED`); disabled by default for local single-user use |
 | S2 | XSS via vendor-controlled strings: news titles, sources, order fields were interpolated into `innerHTML` unescaped | **High** | **Fixed in Phase 1** — all API-derived strings go through `esc()`; news URLs escaped; `rel="noopener"` already present |
 | S3 | Secrets in `.env` with no vault story; keys readable by any local process | Medium | Document `.env` permissions; support env-var-only deployment; consider SOPS/Doppler for teams |
-| S4 | `DATABASE_URL` / internals exposed by `/api/describe` to any viewer | Medium | Redact credentials in `describe()`; gate behind `admin` role post-auth |
-| S5 | No rate limiting → yfinance abuse can get the host IP banned (availability) | Medium | TTL cache (A3) + slowapi/limits middleware |
+| S4 | `DATABASE_URL` / internals exposed by `/api/describe` to any viewer | Medium | **Fixed in Phase 2** — credentials redacted in `describe()` output |
+| S5 | No rate limiting → yfinance abuse can get the host IP banned (availability) | Medium | **Fixed in Phase 2** — TTL cache with single-flight + per-IP limits on login and heavy endpoints |
 | S6 | Error messages leak stack context to clients (`{"error": f"...: {e}"}`) | Low-Medium | Map to generic client messages; keep detail in server logs |
 | S7 | No dependency scanning / pinning (ranges like `yfinance>=0.2`) | Medium | Add `pip-audit` + Dependabot; pin with a lockfile (uv/pip-tools) |
 | S8 | `alpaca-trade-api` is deprecated & pins old msgpack (fails to build on Py3.11 here) | Medium | Migrate to `alpaca-py` (also removes the lazy-import failure mode) |

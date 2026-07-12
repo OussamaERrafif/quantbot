@@ -48,7 +48,7 @@ The central **`QuantBotApp`** (`src/quantbot/app.py`) is an IoC container that w
 
 | Layer | Location | Responsibility |
 |---|---|---|
-| Data | `data/adapters.py`, `data/pipeline.py` | Fetch OHLCV bars from yfinance/Alpaca/Marketaux/FRED |
+| Data | `data/adapters.py`, `data/pipeline.py`, `data/providers.py` | Fetch OHLCV bars from yfinance/Alpaca/Marketaux/FRED; `MarketDataProvider` protocol + venue registry (yfinance implements it for US; BVC provider is the Morocco roadmap slot) |
 | Signals | `strategies/signals.py` | Compute `(SignalDirection, confidence)` — cross-sectional momentum (core), vol-normalized TSMOM, mean-reversion (ADF gate), pairs/cointegration, vol-regime filter, ensemble |
 | Risk | `risk/engine.py` | Volatility-targeted sizing (`TARGET_ANNUAL_VOL`); kill switches on drawdown, daily loss, leverage; regime scalar (high vol → cut risk). Limits configurable via settings |
 | Portfolio | `portfolio/allocator.py` | Convert signal + constraints → order quantity |
@@ -78,6 +78,8 @@ All core types are `@dataclass(slots=True)`:
 
 Settings are Pydantic `BaseSettings` loaded from `.env` (see `.env.example`). Key vars: `ALPACA_API_KEY`, `ALPACA_API_SECRET`, `ALPACA_BASE_URL`, `DATABASE_URL` (default: `sqlite:///quantbot.db`), `REDIS_URL` (default: `redis://localhost:6379/0`). Risk knobs: `TARGET_ANNUAL_VOL` (0.12), `MAX_POSITION_SIZE` (0.10), `DAILY_LOSS_LIMIT` (0.02), `MAX_DRAWDOWN_LIMIT` (0.10), `MAX_LEVERAGE` (1.5), `STARTING_EQUITY` (10000), `MAX_GROSS_EXPOSURE` (1.0), `MAX_NET_EXPOSURE` (1.0), `MAX_SECTOR_EXPOSURE` (0.3), `REBALANCE_EVERY` (21). Data hierarchy: `PRIMARY_DATA_SOURCE` (yfinance), `FALLBACK_DATA_SOURCE` (alpaca) — fetched via `DataPipeline.fetch_history()`, which normalizes vendor column schemas.
 
+Web auth (off by default): `QB_AUTH_ENABLED`, `QB_AUTH_SECRET`, `QB_VIEWER_PASSWORD` / `QB_TRADER_PASSWORD` / `QB_ADMIN_PASSWORD` (role hierarchy viewer < trader < admin; run/universe endpoints need trader), `QB_SESSION_TTL_HOURS`, `QB_COOKIE_SECURE`. Server-side cache TTLs: `QB_QUOTES_CACHE_TTL` (8s), `QB_BARS_CACHE_TTL` (30s), `QB_NEWS_CACHE_TTL` (120s), `QB_HISTORY_CACHE_TTL` (900s).
+
 Access via `from quantbot.settings import get_settings` (cached with `@lru_cache`).
 
 ### CLI & rendering
@@ -90,7 +92,7 @@ Access via `from quantbot.settings import get_settings` (cached with `@lru_cache
 
 ### Web API
 
-`web.py` exposes: `/api/quotes`, `/api/intraday/{symbol}`, `/api/news`, `/api/positions`, `/api/executions`, `/api/run/{symbol}`, `/api/universe`, `/api/describe`, plus intelligence endpoints `/api/scanner` (day|swing), `/api/insights`, `/api/heatmap`, `/api/analytics`, `/api/markets`, and `/api/morocco/universe|calendar`.
+`web.py` exposes: `/api/quotes`, `/api/intraday/{symbol}`, `/api/news`, `/api/positions`, `/api/executions`, `/api/run/{symbol}`, `/api/universe`, `/api/describe`, plus intelligence endpoints `/api/scanner` (day|swing), `/api/insights`, `/api/heatmap`, `/api/analytics`, `/api/markets`, `/api/morocco/universe|calendar`, and auth/ops endpoints `/api/login|logout|me`, `/healthz`. Apps are built by `create_app(settings, bot, live_service)` (module-level `app` is the default instance). Quotes/bars/news/history responses are served through a TTL cache (`cache.py`, single-flight) — check the `X-Cache` header; every response carries `X-Response-Time-Ms`.
 
 ### Testing
 

@@ -145,6 +145,15 @@
 
   @media (max-width: 1100px) { .live-grid, .grid3, .grid2 { grid-template-columns: 1fr; } }
   @media (max-width: 700px) { .content { padding: 10px 8px; } .mkt-status { gap: 8px; } }
+
+  /* login overlay */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: none; align-items: center; justify-content: center; z-index: 100; }
+  .overlay.show { display: flex; }
+  .login-box { background: var(--surface); border: 1px solid var(--border); border-top: 2px solid var(--amber); border-radius: 4px; padding: 22px 26px; width: 320px; }
+  .login-box h2 { font-size: 13px; letter-spacing: .1em; color: var(--amber); margin-bottom: 14px; }
+  .login-box input { width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-family: var(--mono); margin-bottom: 10px; }
+  .login-box input:focus { border-color: var(--amber); outline: none; }
+  .login-box .err { color: var(--red); font-size: 11px; min-height: 14px; margin-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -169,6 +178,15 @@
   <button class="tab" role="tab" aria-selected="false" data-tab="system">System</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="raw">Raw</button>
 </nav>
+
+<div class="overlay" id="login-overlay" role="dialog" aria-modal="true" aria-label="Sign in">
+  <div class="login-box">
+    <h2>QUANTBOT — SIGN IN</h2>
+    <input type="password" id="login-password" placeholder="Password" aria-label="Password" autocomplete="current-password" />
+    <div class="err" id="login-error"></div>
+    <button id="login-submit" style="width:100%;">SIGN IN</button>
+  </div>
+</div>
 
 <div class="content">
   <!-- ============ LIVE ============ -->
@@ -274,7 +292,40 @@
 <script>
 const $ = id => document.getElementById(id);
 const panels = { run: $('panel-run'), universe: $('panel-universe'), system: $('panel-system'), raw: $('raw-json') };
-async function api(path) { const r = await fetch(path); if (!r.ok) throw new Error(r.status + ' ' + r.statusText); return r.json(); }
+async function api(path) {
+  const r = await fetch(path);
+  if (r.status === 401) { showLogin(); throw new Error('authentication required'); }
+  if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+  return r.json();
+}
+
+// ---------- auth ----------
+function showLogin() { $('login-overlay').classList.add('show'); $('login-password').focus(); }
+async function doLogin() {
+  const password = $('login-password').value;
+  if (!password) return;
+  const r = await fetch('/api/login', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ password }),
+  });
+  if (r.ok) { location.reload(); return; }
+  const body = await r.json().catch(() => ({}));
+  $('login-error').textContent = body.error || ('login failed (' + r.status + ')');
+}
+$('login-submit').addEventListener('click', doLogin);
+$('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+(async () => {
+  try {
+    const me = await (await fetch('/api/me')).json();
+    if (me.auth_enabled && me.role) {
+      const btn = document.createElement('button');
+      btn.className = 'ghost'; btn.textContent = '⎋ ' + me.role.toUpperCase();
+      btn.title = 'Sign out'; btn.setAttribute('aria-label', 'Sign out');
+      btn.addEventListener('click', async () => { await fetch('/api/logout', {method:'POST'}); location.reload(); });
+      document.querySelector('.mkt-status').appendChild(btn);
+    }
+  } catch (e) { /* auth status is non-critical */ }
+})();
 const fmt = (v, d=2) => v == null ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
 const fmtInt = v => v == null ? '—' : Number(v).toLocaleString('en-US', {maximumFractionDigits:0});
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));

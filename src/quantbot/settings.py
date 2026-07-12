@@ -35,6 +35,21 @@ class Settings(BaseSettings):
     primary_data_source: str = Field(default="yfinance", alias="PRIMARY_DATA_SOURCE")
     fallback_data_source: str = Field(default="alpaca", alias="FALLBACK_DATA_SOURCE")
 
+    # web auth (disabled by default for local single-user use)
+    auth_enabled: bool = Field(default=False, alias="QB_AUTH_ENABLED")
+    auth_secret: str = Field(default="", alias="QB_AUTH_SECRET")
+    viewer_password: str = Field(default="", alias="QB_VIEWER_PASSWORD")
+    trader_password: str = Field(default="", alias="QB_TRADER_PASSWORD")
+    admin_password: str = Field(default="", alias="QB_ADMIN_PASSWORD")
+    session_ttl_hours: int = Field(default=12, alias="QB_SESSION_TTL_HOURS")
+    cookie_secure: bool = Field(default=False, alias="QB_COOKIE_SECURE")
+
+    # server-side cache TTLs (seconds)
+    quotes_cache_ttl: float = Field(default=8.0, alias="QB_QUOTES_CACHE_TTL")
+    bars_cache_ttl: float = Field(default=30.0, alias="QB_BARS_CACHE_TTL")
+    news_cache_ttl: float = Field(default=120.0, alias="QB_NEWS_CACHE_TTL")
+    history_cache_ttl: float = Field(default=900.0, alias="QB_HISTORY_CACHE_TTL")
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

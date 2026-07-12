@@ -1,8 +1,10 @@
 """Live market data service shared by the web dashboard and the terminal.
 
-Pulls real-world data:
-- Quotes / intraday bars  -> yfinance (batched downloads, no API key needed)
-- News                    -> Marketaux when MARKETAUX_API_KEY is set, else yfinance news
+Delegates market data to venue providers (`data/providers.py`):
+- Quotes / intraday bars  -> venue provider (yfinance for US, no API key needed)
+- News                    -> Marketaux when MARKETAUX_API_KEY is set, else the
+                             venue provider's headlines (plus X cashtag posts
+                             when X_BEARER_TOKEN is set)
 - Executions              -> Alpaca order history when keys are set, else local DB orders
 """
 
@@ -10,28 +12,28 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any
 
 import pandas as pd
 
+from .data.providers import MarketauxNewsProvider, MarketDataProvider, YFinanceProvider, sort_news, to_float
 from .settings import Settings
 
 logger = logging.getLogger("quantbot.live")
 
-
-def _to_float(value: Any) -> float | None:
-    try:
-        result = float(value)
-    except (TypeError, ValueError):
-        return None
-    return None if pd.isna(result) else result
+_to_float = to_float
 
 
 @dataclass(slots=True)
 class LiveDataService:
     settings: Settings
     repository: Any | None = None
+    provider: MarketDataProvider | None = None
+
+    def market_provider(self) -> MarketDataProvider:
+        if self.provider is None:
+            self.provider = YFinanceProvider()
+        return self.provider
 
     # ------------------------------------------------------------------ market clock
 
@@ -48,85 +50,11 @@ class LiveDataService:
 
     def get_quotes(self, symbols: list[str]) -> list[dict[str, Any]]:
         """Batched real-time-ish quotes with intraday sparkline data."""
-        import yfinance as yf
-
-        symbols = [s.upper() for s in symbols if s.strip()]
-        if not symbols:
-            return []
-
-        daily = self._download(yf, symbols, period="10d", interval="1d")
-        intra = self._download(yf, symbols, period="1d", interval="5m", prepost=True)
-
-        quotes: list[dict[str, Any]] = []
-        for symbol in symbols:
-            try:
-                quotes.append(self._build_quote(symbol, daily, intra))
-            except Exception as exc:  # one bad ticker must not kill the board
-                logger.warning("quote failed for %s: %s", symbol, exc)
-                quotes.append({"symbol": symbol, "error": str(exc)})
-        return quotes
-
-    @staticmethod
-    def _download(yf: Any, symbols: list[str], **kwargs: Any) -> pd.DataFrame:
-        frame = yf.download(
-            symbols,
-            group_by="ticker",
-            progress=False,
-            auto_adjust=False,
-            threads=True,
-            **kwargs,
-        )
-        if frame is None:
-            return pd.DataFrame()
-        frame = pd.DataFrame(frame)
-        # Single symbol downloads come back with flat columns
-        if not isinstance(frame.columns, pd.MultiIndex) and len(symbols) == 1:
-            frame.columns = pd.MultiIndex.from_product([[symbols[0]], frame.columns])
-        return frame
-
-    def _build_quote(self, symbol: str, daily: pd.DataFrame, intra: pd.DataFrame) -> dict[str, Any]:
-        day = self._symbol_frame(daily, symbol)
-        live = self._symbol_frame(intra, symbol)
-
-        day_closes = day["Close"].dropna() if "Close" in day else pd.Series(dtype=float)
-        if day_closes.empty:
-            raise RuntimeError("no price data")
-
-        last_session = day.dropna(subset=["Close"]).iloc[-1]
-        spark = live["Close"].dropna() if "Close" in live else pd.Series(dtype=float)
-
-        last = _to_float(spark.iloc[-1]) if not spark.empty else _to_float(day_closes.iloc[-1])
-        prev_close = _to_float(day_closes.iloc[-2]) if len(day_closes) >= 2 else _to_float(day_closes.iloc[-1])
-        change = (last - prev_close) if last is not None and prev_close is not None else None
-        change_pct = (change / prev_close * 100.0) if change is not None and prev_close else None
-
-        as_of = spark.index[-1] if not spark.empty else day_closes.index[-1]
-        return {
-            "symbol": symbol,
-            "last": last,
-            "prev_close": prev_close,
-            "change": change,
-            "change_pct": change_pct,
-            "open": _to_float(last_session.get("Open")),
-            "high": _to_float(last_session.get("High")),
-            "low": _to_float(last_session.get("Low")),
-            "volume": _to_float(last_session.get("Volume")),
-            "spark": [round(v, 4) for v in spark.tolist()][-78:],
-            "as_of": str(as_of),
-        }
-
-    @staticmethod
-    def _symbol_frame(frame: pd.DataFrame, symbol: str) -> pd.DataFrame:
-        if frame.empty or symbol not in frame.columns.get_level_values(0):
-            return pd.DataFrame()
-        return frame[symbol].dropna(how="all")
+        return self.market_provider().quotes(symbols)
 
     def get_intraday(self, symbol: str, period: str = "1d", interval: str = "5m") -> dict[str, Any]:
         """Bars for charting. period/interval follow yfinance conventions."""
-        import yfinance as yf
-
-        history = yf.Ticker(symbol.upper()).history(period=period, interval=interval, prepost=False)
-        history = pd.DataFrame(history).dropna(subset=["Close"])
+        history = self.market_provider().bars(symbol.upper(), period=period, interval=interval)
         return {
             "symbol": symbol.upper(),
             "period": period,
@@ -168,17 +96,17 @@ class LiveDataService:
 
         if self.settings.marketaux_api_key:
             try:
-                items = self._marketaux_news(symbols, limit)
+                items = MarketauxNewsProvider(self.settings).news(symbols, limit)
                 source = "marketaux"
             except Exception as exc:
-                logger.warning("marketaux news failed, falling back to yfinance: %s", exc)
+                logger.warning("marketaux news failed, falling back to venue provider: %s", exc)
         if not items:
-            items = self._yfinance_news(symbols, limit)
+            items = self.market_provider().news(symbols, limit)
 
         x_posts = self._x_posts(symbols)
         if x_posts:
             source += "+x"
-            items = self._sort_news(items + x_posts)[:limit]
+            items = sort_news(items + x_posts)[:limit]
 
         sentiment.annotate_items(items)
         return {
@@ -186,76 +114,6 @@ class LiveDataService:
             "items": items,
             "symbol_sentiment": sentiment.aggregate_by_symbol(items),
         }
-
-    def _marketaux_news(self, symbols: list[str], limit: int) -> list[dict[str, Any]]:
-        from .data.adapters import MarketDataAdapters
-
-        adapters = MarketDataAdapters(self.settings)
-        frame = adapters.fetch_marketaux_news(",".join(symbols), limit=limit)
-        items = [
-            {
-                "symbol": row.get("symbol"),
-                "title": row.get("title"),
-                "source": row.get("source"),
-                "published_at": row.get("published_at"),
-                "sentiment": row.get("sentiment_score"),
-                "url": None,
-            }
-            for _, row in frame.iterrows()
-        ]
-        return self._sort_news(items)[:limit]
-
-    def _yfinance_news(self, symbols: list[str], limit: int) -> list[dict[str, Any]]:
-        import yfinance as yf
-
-        items: list[dict[str, Any]] = []
-        seen_titles: set[str] = set()
-        for symbol in symbols[:8]:
-            try:
-                raw_items = yf.Ticker(symbol).news or []
-            except Exception as exc:
-                logger.warning("yfinance news failed for %s: %s", symbol, exc)
-                continue
-            for raw in raw_items[:10]:
-                item = self._parse_yf_news_item(symbol, raw)
-                if item and item["title"] and item["title"] not in seen_titles:
-                    seen_titles.add(item["title"])
-                    items.append(item)
-        return self._sort_news(items)[:limit]
-
-    @staticmethod
-    def _parse_yf_news_item(symbol: str, raw: dict[str, Any]) -> dict[str, Any] | None:
-        # yfinance changed its news schema around 0.2.50: new payloads nest
-        # everything under "content"; old ones are flat with epoch timestamps.
-        content = raw.get("content") if isinstance(raw.get("content"), dict) else raw
-        title = content.get("title") or raw.get("title")
-        if not title:
-            return None
-
-        published: str | None = None
-        pub_raw = content.get("pubDate") or raw.get("providerPublishTime")
-        if isinstance(pub_raw, (int, float)):
-            published = datetime.fromtimestamp(pub_raw, tz=timezone.utc).isoformat()
-        elif isinstance(pub_raw, str):
-            published = pub_raw
-
-        provider = content.get("provider")
-        source = provider.get("displayName") if isinstance(provider, dict) else raw.get("publisher")
-        canonical = content.get("canonicalUrl")
-        url = canonical.get("url") if isinstance(canonical, dict) else raw.get("link")
-
-        return {
-            "symbol": symbol,
-            "title": title,
-            "source": source or "unknown",
-            "published_at": published,
-            "sentiment": None,
-            "url": url,
-        }
-
-    @staticmethod
-    def _sort_news(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return sorted(items, key=lambda item: item.get("published_at") or "", reverse=True)
 
     def _x_posts(self, symbols: list[str], limit: int = 10) -> list[dict[str, Any]]:
         """Latest $TICKER cashtag posts via the official X API v2 (needs X_BEARER_TOKEN)."""

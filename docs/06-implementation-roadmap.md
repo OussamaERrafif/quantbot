@@ -18,15 +18,15 @@ scoped to be shippable increments; within a phase, items are ordered by
 
 | # | Item | Refs | Priority | Complexity |
 |---|---|---|---|---|
-| 2.1 | Server-side TTL cache + single-flight for quotes/bars/news; timing middleware + X-Cache header | 03 §2 | **Critical** | Low-Med |
-| 2.2 | Authentication (session/JWT) + RBAC (viewer/trader/admin) + rate limiting; redact `describe()` secrets | 01-S1,S4,S5 | **Critical** | Medium |
-| 2.3 | Provider protocol (R1): extract yfinance/Alpaca behind `MarketDataProvider`; contract tests | 01-A1, 03-R1 | **Critical** | Medium |
-| 2.4 | Alembic migrations; startup-only schema; composite indexes; windowed queries; WAL mode | 03-D1..D4,D7 | High | Low |
+| 2.1 | ✅ Server-side TTL cache + single-flight for quotes/bars/news/history; timing middleware + X-Cache header (`cache.py`, TTLs configurable via `QB_*_CACHE_TTL`) | 03 §2 | **Critical** | Shipped |
+| 2.2 | ✅ Authentication (HMAC-signed session cookies) + RBAC (viewer/trader/admin) + login & heavy-endpoint rate limiting; `describe()` credential redaction; login overlay in dashboard (`security.py`; enable with `QB_AUTH_ENABLED` + `QB_*_PASSWORD`) | 01-S1,S4,S5 | **Critical** | Shipped |
+| 2.3 | ✅ Provider protocol (R1): `MarketDataProvider` + `YFinanceProvider` + `MarketauxNewsProvider` behind `data/providers.py`; venue registry; contract tests | 01-A1, 03-R1 | **Critical** | Shipped |
+| 2.4 | Alembic migrations; composite indexes; windowed queries; WAL mode (✅ startup-only schema — no more per-request DDL) | 03-D1..D4,D7 | High | Low |
 | 2.5 | Unify snapshot/backtest strategy path (R2); extract workflow steps (R3); shared walk-forward folds (R4) | 01-A5,A6 | High | Low |
-| 2.6 | Structured logging + Sentry + /healthz + Prometheus counters | 01 §3 | High | Low-Med |
+| 2.6 | Structured logging + Sentry + Prometheus counters (✅ `/healthz`, ✅ X-Response-Time-Ms timing header) | 01 §3 | High | Low-Med |
 | 2.7 | Migrate to `alpaca-py`; dependency lockfile + pip-audit in CI | 01-S7,S8 | Medium | Medium |
 | 2.8 | Backup/restore: nightly DB backup to object storage + runbook | 03-D8 | High (ops) | Low |
-| 2.9 | App factory + Depends injection; proper HTTP error codes | 03-R5 | Medium | Low |
+| 2.9 | Depends injection + proper HTTP error codes for data endpoints (✅ `create_app()` factory; auth/rate-limit errors use real status codes) | 03-R5 | Medium | Low |
 
 ## Phase 3 — Moroccan Market Launch (≈ 4–8 weeks, gated on data deal)
 
