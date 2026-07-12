@@ -20,9 +20,11 @@ quantbot terminal live SPY QQQ NVDA --interval 15  # Bloomberg-style live termin
 quantbot trade SPY QQQ --interval 60  # real-time trading loop (quant ensemble + stochastic + sentiment)
 quantbot trade SPY --once      # single trade cycle, prints JSON decision summary
 quantbot web --port 8000       # live web dashboard (FastAPI + static/index.html)
-run_live.bat                   # Windows launcher: menu to pick web dashboard or live terminal
-run_live.bat web               # skip the menu (QB_PORT overrides port 8000)
-run_live.bat terminal SPY QQQ  # skip the menu, straight into the live terminal
+run.bat                        # Windows launcher: one menu for reports, web, live terminal, trade-once
+run.bat web                    # skip the menu, start/open web dashboard (QB_PORT overrides port 8000)
+run.bat terminal SPY QQQ       # skip the menu, straight into the live terminal
+run.bat universe SPY QQQ IWM   # skip the menu, terminal-rendered universe report
+run.bat trade SPY              # skip the menu, single trade cycle
 
 # Test
 pytest -q                      # all tests

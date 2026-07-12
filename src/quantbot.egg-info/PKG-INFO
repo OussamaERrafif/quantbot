@@ -104,9 +104,11 @@ quantbot web --port 8000                   # FastAPI web dashboard
 Windows launcher shortcuts:
 
 ```bat
-run_live.bat             # interactive menu: web dashboard or live terminal
-run_live.bat web         # jump straight to web dashboard
-run_live.bat terminal SPY QQQ   # jump straight to live terminal
+run.bat                  # one menu: reports, web dashboard, live terminal, trade-once
+run.bat web              # jump straight to web dashboard
+run.bat terminal SPY QQQ # jump straight to live terminal
+run.bat universe SPY QQQ IWM
+run.bat trade SPY
 ```
 
 ## Architecture

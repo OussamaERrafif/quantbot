@@ -48,7 +48,7 @@ quantbot terminal live SPY QQQ NVDA --interval 15
 Windows shortcut:
 
 ```bat
-run_live.bat terminal SPY QQQ NVDA
+run.bat terminal SPY QQQ NVDA
 ```
 
 ---
@@ -64,7 +64,7 @@ The FastAPI server streams live data to `static/index.html`. Override the port:
 
 ```bat
 set QB_PORT=9000
-run_live.bat web
+run.bat web
 ```
 
 ---
