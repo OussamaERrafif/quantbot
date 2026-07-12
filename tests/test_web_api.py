@@ -58,6 +58,13 @@ def test_api_morocco_calendar(client):
     assert payload["sessions"][0]["name"] == "ramadan"
 
 
+def test_api_eventstudy(client):
+    payload = client.get("/api/eventstudy?symbols=SPY,QQQ").json()
+    assert set(payload["components"]) >= {"gap", "breakout", "momentum"}
+    assert payload["symbols"] == ["QQQ", "SPY"]
+    assert client.get("/api/eventstudy?symbols=SPY&threshold=2").status_code == 422
+
+
 def test_api_search(client):
     payload = client.get("/api/search?q=msf").json()
     assert payload["results"][0]["symbol"] == "MSFT"

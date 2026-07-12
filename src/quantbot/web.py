@@ -21,6 +21,7 @@ from .app import QuantBotApp
 from .cache import TTLCache
 from .intelligence.analytics import portfolio_analytics
 from .intelligence.daytrading import day_trade_setup
+from .intelligence.eventstudy import event_study
 from .intelligence.insights import InsightEngine
 from .intelligence.intraday import intraday_setup
 from .intelligence.metals import metals_snapshot
@@ -50,7 +51,7 @@ logger = logging.getLogger("quantbot.web")
 # Paths reachable without a session when auth is enabled
 PUBLIC_PATHS = {"/", "/healthz", "/metrics", "/api/login", "/api/logout", "/api/me"}
 # Expensive endpoints get a per-IP rate limit regardless of auth
-HEAVY_PREFIXES = ("/api/run", "/api/universe", "/api/scanner", "/api/insights")
+HEAVY_PREFIXES = ("/api/run", "/api/universe", "/api/scanner", "/api/insights", "/api/eventstudy")
 
 
 @dataclass(slots=True)
@@ -508,6 +509,18 @@ def create_app(
         actionable.sort(key=lambda s: -s["score"])
         flat = [s for s in setups if s["direction"] == SignalDirection.FLAT.value]
         return {"mode": mode, "setups": actionable + flat, "errors": errors}
+
+    @app.get("/api/eventstudy")
+    def api_eventstudy(symbols: str = Query(...), threshold: float = Query(0.3, ge=0.05, le=1.0)):
+        sym_list = parse_symbols(symbols)
+        histories, errors = _fetch_histories(sym_list)
+        try:
+            result = event_study(histories, threshold=threshold)
+        except Exception as e:
+            logger.error("event study failed: %s\n%s", e, traceback.format_exc())
+            internal_error(f"event study failed: {e}")
+        result["errors"].update(errors)
+        return result
 
     @app.get("/api/insights")
     def api_insights(
