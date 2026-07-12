@@ -10,7 +10,13 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .app import QuantBotApp
+from .intelligence.analytics import portfolio_analytics
+from .intelligence.daytrading import day_trade_setup
+from .intelligence.insights import InsightEngine
+from .intelligence.swing import swing_setup
 from .live import LiveDataService
+from .markets import casablanca, list_venues, sector_map, venue_status
+from .models import SignalDirection
 from .workflow import TradingWorkflow
 
 HERE = Path(__file__).resolve().parent
@@ -178,6 +184,119 @@ def api_positions():
     except Exception as e:
         logger.error("positions failed: %s\n%s", e, traceback.format_exc())
         return {"error": f"positions failed: {e}"}
+
+
+def _fetch_histories(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], dict[str, str]]:
+    histories: dict[str, pd.DataFrame] = {}
+    errors: dict[str, str] = {}
+    for symbol in symbols:
+        try:
+            histories[symbol] = bot.data_pipeline.fetch_history(symbol)
+        except Exception as exc:
+            errors[symbol] = str(exc)
+    return histories, errors
+
+
+@app.get("/api/markets")
+def api_markets():
+    return {"venues": [venue_status(code) for code in list_venues()]}
+
+
+@app.get("/api/scanner")
+def api_scanner(symbols: str = Query(...), mode: str = "day"):
+    sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    histories, errors = _fetch_histories(sym_list)
+    setups = []
+    for symbol, history in histories.items():
+        try:
+            setup = day_trade_setup(symbol, history) if mode == "day" else swing_setup(symbol, history)
+            setups.append(setup.to_dict())
+        except Exception as exc:
+            errors[symbol] = str(exc)
+    actionable = [s for s in setups if s["direction"] != SignalDirection.FLAT.value]
+    actionable.sort(key=lambda s: -s["score"])
+    flat = [s for s in setups if s["direction"] == SignalDirection.FLAT.value]
+    return {"mode": mode, "setups": actionable + flat, "errors": errors}
+
+
+@app.get("/api/insights")
+def api_insights(symbols: str = Query(...), news: bool = False, limit: int = 20):
+    sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    histories, errors = _fetch_histories(sym_list)
+    sentiments: dict[str, dict] = {}
+    if news:
+        try:
+            sentiments = live.get_news(sym_list, limit=25).get("symbol_sentiment", {})
+        except Exception as exc:
+            errors["news"] = str(exc)
+    engine = InsightEngine()
+    return {"insights": engine.scan(histories, sentiments, limit=limit), "errors": errors}
+
+
+@app.get("/api/heatmap")
+def api_heatmap(symbols: str = Query(...)):
+    sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    try:
+        quotes = live.get_quotes(sym_list)
+    except Exception as exc:
+        return {"error": f"heatmap failed: {exc}"}
+    sectors = sector_map(sym_list)
+    tiles = [
+        {
+            "symbol": q["symbol"],
+            "sector": sectors.get(q["symbol"], "Unclassified"),
+            "last": q.get("last"),
+            "change_pct": q.get("change_pct"),
+            "volume": q.get("volume"),
+        }
+        for q in quotes
+        if not q.get("error")
+    ]
+    return {"tiles": tiles}
+
+
+@app.get("/api/analytics")
+def api_analytics():
+    try:
+        bot.repository.create_schema()
+        positions = bot.repository.list_positions()
+        symbols = [str(p["symbol"]) for p in positions]
+        prices = {
+            q["symbol"]: float(q["last"])
+            for q in (live.get_quotes(symbols) if symbols else [])
+            if not q.get("error") and q.get("last")
+        }
+        state = bot.state_store.load_portfolio_state()
+        equity = state.equity if state else bot.settings.starting_equity
+        return portfolio_analytics(
+            positions,
+            prices,
+            equity,
+            sectors=sector_map(symbols),
+            max_position_size=bot.settings.max_position_size,
+        )
+    except Exception as e:
+        logger.error("analytics failed: %s\n%s", e, traceback.format_exc())
+        return {"error": f"analytics failed: {e}"}
+
+
+@app.get("/api/morocco/universe")
+def api_morocco_universe():
+    return {
+        "market": casablanca.describe(),
+        "status": venue_status("casablanca"),
+        "indices": casablanca.moroccan_indices(),
+        "equities": casablanca.moroccan_equities(),
+    }
+
+
+@app.get("/api/morocco/calendar")
+def api_morocco_calendar(year: int = 2026):
+    return {
+        "holidays": casablanca.market_calendar(year),
+        "upcoming": casablanca.upcoming_holidays(),
+        "status": venue_status("casablanca"),
+    }
 
 
 @app.get("/api/run/{symbol}")

@@ -32,6 +32,18 @@ class StrategyRegistry:
             "status": "supporting",
             "description": "Financial-lexicon headline sentiment tilt on signal confidence",
         },
+        "day_trading_suite": {
+            "status": "supporting",
+            "description": "Gap, breakout, volume-surge, momentum-burst, and reversal components with ATR trade plans",
+        },
+        "swing_scanner": {
+            "status": "supporting",
+            "description": "Multi-day setups from EMA20/50 trend, ADX strength, and support/resistance structure",
+        },
+        "insights_engine": {
+            "status": "supporting",
+            "description": "Ranked, explainable opportunities with confidence, risk level, and trade plan",
+        },
     })
 
     def names(self) -> list[str]:

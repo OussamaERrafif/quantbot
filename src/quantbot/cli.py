@@ -61,6 +61,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     trade_parser.set_defaults(command_handler=_trade_command)
 
+    scan_parser = subparsers.add_parser(
+        "scan", help="Scan symbols for day/swing setups and ranked insights"
+    )
+    scan_parser.add_argument("symbols", nargs="+", help="Symbols to scan")
+    scan_parser.add_argument(
+        "--mode", choices=["day", "swing", "insights"], default="insights",
+        help="day = intraday setups, swing = multi-day setups, insights = ranked opportunities (default)",
+    )
+    scan_parser.set_defaults(command_handler=_scan_command)
+
     web_parser = subparsers.add_parser("web", help="Start the live web dashboard")
     web_parser.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     web_parser.add_argument("--port", type=int, default=8000, help="Bind port (default 8000)")
@@ -106,6 +116,21 @@ def _trade_command(app: QuantBotApp, args: argparse.Namespace) -> dict[str, Any]
         return trader.run_cycle()
     trader.run_forever()
     return None
+
+
+def _scan_command(app: QuantBotApp, args: argparse.Namespace) -> dict[str, Any]:
+    from .intelligence.daytrading import day_trade_setup
+    from .intelligence.insights import InsightEngine
+    from .intelligence.swing import swing_setup
+
+    histories = _fetch_universe_histories(app, [s.upper() for s in args.symbols])
+    if args.mode == "insights":
+        return {"mode": "insights", "insights": InsightEngine().scan(histories)}
+
+    build = day_trade_setup if args.mode == "day" else swing_setup
+    setups = [build(symbol, history).to_dict() for symbol, history in histories.items()]
+    setups.sort(key=lambda s: -s["score"])
+    return {"mode": args.mode, "setups": setups}
 
 
 def _web_command(app: QuantBotApp, args: argparse.Namespace) -> None:

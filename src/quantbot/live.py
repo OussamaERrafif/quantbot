@@ -12,15 +12,12 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from .settings import Settings
 
 logger = logging.getLogger("quantbot.live")
-
-NY_TZ = ZoneInfo("America/New_York")
 
 
 def _to_float(value: Any) -> float | None:
@@ -38,30 +35,14 @@ class LiveDataService:
 
     # ------------------------------------------------------------------ market clock
 
-    def market_status(self) -> dict[str, Any]:
-        now = datetime.now(NY_TZ)
-        open_t = now.replace(hour=9, minute=30, second=0, microsecond=0)
-        close_t = now.replace(hour=16, minute=0, second=0, microsecond=0)
-        pre_t = now.replace(hour=4, minute=0, second=0, microsecond=0)
-        post_t = now.replace(hour=20, minute=0, second=0, microsecond=0)
+    def market_status(self, venue: str = "us") -> dict[str, Any]:
+        from .markets import venue_status
 
-        if now.weekday() >= 5:
-            status = "closed"
-        elif open_t <= now < close_t:
-            status = "open"
-        elif pre_t <= now < open_t:
-            status = "pre-market"
-        elif close_t <= now < post_t:
-            status = "after-hours"
-        else:
-            status = "closed"
-
-        return {
-            "status": status,
-            "exchange": "NYSE/Nasdaq",
-            "ny_time": now.strftime("%Y-%m-%d %H:%M:%S"),
-            "utc_time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
-        }
+        status = venue_status(venue)
+        if venue == "us":
+            # legacy key still consumed by the terminal and dashboard header
+            status["ny_time"] = status["local_time"]
+        return status
 
     # ------------------------------------------------------------------ quotes
 

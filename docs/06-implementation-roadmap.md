@@ -1,0 +1,87 @@
+# 06 — Prioritized Implementation Roadmap
+
+Consolidated sequencing of every recommendation in docs 01–05. Phases are
+scoped to be shippable increments; within a phase, items are ordered by
+(value ÷ effort) and dependency.
+
+## Phase 1 — Foundation & Intelligence ✅ (shipped with this audit)
+
+| Item | Refs | Status |
+|---|---|---|
+| Markets module: US + Casablanca venue clocks, BVC holidays, instrument catalog, sectors | 05 | ✅ |
+| Intelligence engine: day suite, swing scanner, insights, portfolio analytics | 04 | ✅ |
+| API: scanner / insights / heatmap / analytics / markets / morocco | 01-A1 (partial) | ✅ |
+| Dashboard redesign: themes, ARIA, Scanner/Insights/Morocco tabs, heatmap, XSS escaping | 02-U1..U6, S2 | ✅ |
+| `quantbot scan` CLI; 27 new tests (71 total) | — | ✅ |
+
+## Phase 2 — Production Hardening (≈ 3–5 weeks)
+
+| # | Item | Refs | Priority | Complexity |
+|---|---|---|---|---|
+| 2.1 | Server-side TTL cache + single-flight for quotes/bars/news; timing middleware + X-Cache header | 03 §2 | **Critical** | Low-Med |
+| 2.2 | Authentication (session/JWT) + RBAC (viewer/trader/admin) + rate limiting; redact `describe()` secrets | 01-S1,S4,S5 | **Critical** | Medium |
+| 2.3 | Provider protocol (R1): extract yfinance/Alpaca behind `MarketDataProvider`; contract tests | 01-A1, 03-R1 | **Critical** | Medium |
+| 2.4 | Alembic migrations; startup-only schema; composite indexes; windowed queries; WAL mode | 03-D1..D4,D7 | High | Low |
+| 2.5 | Unify snapshot/backtest strategy path (R2); extract workflow steps (R3); shared walk-forward folds (R4) | 01-A5,A6 | High | Low |
+| 2.6 | Structured logging + Sentry + /healthz + Prometheus counters | 01 §3 | High | Low-Med |
+| 2.7 | Migrate to `alpaca-py`; dependency lockfile + pip-audit in CI | 01-S7,S8 | Medium | Medium |
+| 2.8 | Backup/restore: nightly DB backup to object storage + runbook | 03-D8 | High (ops) | Low |
+| 2.9 | App factory + Depends injection; proper HTTP error codes | 03-R5 | Medium | Low |
+
+## Phase 3 — Moroccan Market Launch (≈ 4–8 weeks, gated on data deal)
+
+| # | Item | Refs | Priority |
+|---|---|---|---|
+| 3.1 | **Secure BVC data feed** (official delayed/EOD subscription) → `CasablancaProvider` | 05 P2 | **Critical — start commercial process immediately** |
+| 3.2 | Historical backfill (≥5 y EOD) + local bar store | 05 | Critical |
+| 3.3 | Moroccan scanners with liquidity gate; movers; liquidity badges | 05 P3 | Critical |
+| 3.4 | MASI/MSI20 charts, breadth, relative strength | 05 | High |
+| 3.5 | Corporate actions + dividend tracker; event-aware insights | 05, 04 | High |
+| 3.6 | French financial sentiment lexicon + Moroccan news sources | 05 | High |
+| 3.7 | Ramadan session calendar support; MAD formatting; French UI strings | 05, 02 | High |
+| 3.8 | Bank Al-Maghrib macro calendar & indicators | 05 | Medium |
+
+## Phase 4 — Trader Experience & Analytics Depth (≈ 4–6 weeks)
+
+| # | Item | Refs | Priority |
+|---|---|---|---|
+| 4.1 | Alert center (price/level/insight rules, browser push) | 02-U11 | High |
+| 4.2 | Intraday scanner (5m/15m), VWAP + volume profile | 04 | High |
+| 4.3 | Event-study backtest of scanner components; publish hit rates; calibrate confidence | 04 | High |
+| 4.4 | Diff-based table updates; watchlist chips + symbol search (US+BVC catalogs) | 02 | High |
+| 4.5 | Persona onboarding (beginner/active/pro presets) + educational tooltips | 02 §3 | Medium |
+| 4.6 | WebSocket streaming for quotes/positions | 03 §2 | Medium |
+| 4.7 | Correlation matrix + market breadth endpoints & UI | 04 | Medium |
+| 4.8 | Multi-timeframe chart grid + indicator overlays | 02 | Medium |
+| 4.9 | Command palette; dashboard layout customization (needs auth) | 02 | Medium-Low |
+
+## Phase 5 — Scale & Differentiation (opportunistic)
+
+- ML ranking layer over logged insight outcomes (04) — after ≥1 quarter of logs.
+- LLM narration of insights (grounded, advisory-only) (04).
+- Arabic sentiment; PWA/mobile pass; OPCVM tracking (05, 02).
+- Second African venue (Tunis/EGX) via the provider protocol — validates the
+  international-expansion thesis (05 P4).
+- Postgres cutover when multi-process/multi-user (03-D7).
+
+## Standing guardrails (never scheduled, always enforced)
+
+1. Scanner/insights remain **advisory**; auto-execution requires the
+   walk-forward validation gate and paper-first burn-in (04 §2).
+2. Every strategy change re-runs the causality (no look-ahead) test.
+3. Risk overlays (kill switches, vol regime, caps) wrap every execution path.
+4. New data vendors enter only behind the provider protocol with contract tests.
+
+## Effort/value at a glance
+
+```
+            high value
+                │  3.1 BVC feed        2.1 cache
+                │  2.2 auth            2.3 provider protocol
+   harder ──────┼───────────────────────────────── easier
+                │  4.8 chart grid      2.4 migrations
+                │  5.x ML/LLM          2.5 signal unification
+            low value
+```
+Top-left quadrant items are strategic bets (do them for the roadmap);
+top-right are quick wins (do them now); bottom-left are deliberate deferrals.

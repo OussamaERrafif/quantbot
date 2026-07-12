@@ -19,6 +19,7 @@ quantbot terminal universe SPY QQQ IWM  # terminal-rendered universe report
 quantbot terminal live SPY QQQ NVDA --interval 15  # Bloomberg-style live terminal (rich TUI)
 quantbot trade SPY QQQ --interval 60  # real-time trading loop (quant ensemble + stochastic + sentiment)
 quantbot trade SPY --once      # single trade cycle, prints JSON decision summary
+quantbot scan SPY QQQ NVDA     # ranked insights (or --mode day / --mode swing for raw setups)
 quantbot web --port 8000       # live web dashboard (FastAPI + static/index.html)
 run_live.bat                   # Windows launcher: menu to pick web dashboard or live terminal
 run_live.bat web               # skip the menu (QB_PORT overrides port 8000)
@@ -58,7 +59,9 @@ The central **`QuantBotApp`** (`src/quantbot/app.py`) is an IoC container that w
 | Live data | `live.py` | `LiveDataService`: real quotes/intraday (yfinance), news (Marketaux → yfinance fallback, plus X cashtag posts when `X_BEARER_TOKEN` set), executions (Alpaca → local DB fallback) |
 | Sentiment | `sentiment.py` | VADER + financial lexicon headline scoring; per-symbol aggregation; bounded confidence tilt for the trader |
 | Live trading | `trader.py`, `execution/paper.py` | `LiveTrader` loop (ensemble + stochastic + sentiment → risk-sized orders); `PaperBroker` instant fills with position/PnL accounting, `AlpacaBroker` when keys set |
-| Live UIs | `terminal_live.py`, `web.py` + `static/index.html` | Bloomberg-style rich TUI and FastAPI dashboard, both fed by `LiveDataService` |
+| Live UIs | `terminal_live.py`, `web.py` + `static/index.html` | Bloomberg-style rich TUI and FastAPI dashboard (light/dark themes, Scanner/Insights/Morocco tabs), both fed by `LiveDataService` |
+| Markets | `markets/base.py`, `markets/casablanca.py` | Venue-aware clocks (US + Bourse de Casablanca), BVC holiday calendar, curated Moroccan instrument catalog with sectors |
+| Intelligence | `intelligence/` | Day-trading suite (gap/breakout/volume-surge/momentum/reversal + ATR trade plans), swing scanner (EMA trend + ADX + support/resistance), `InsightEngine` (ranked explainable opportunities), portfolio analytics |
 
 Portfolio state (cash, peak equity) persists to Redis when available, else to `quantbot_state.json` (only when wired via `QuantBotApp`; bare `QuantBotStateStore()` stays in-memory for tests).
 
@@ -85,6 +88,10 @@ Access via `from quantbot.settings import get_settings` (cached with `@lru_cache
 
 `strategies/registry.py` holds strategy metadata. Adding a strategy means registering it there and implementing a signal function with signature `(bars: list[MarketBar]) -> tuple[SignalDirection, float]`.
 
+### Web API
+
+`web.py` exposes: `/api/quotes`, `/api/intraday/{symbol}`, `/api/news`, `/api/positions`, `/api/executions`, `/api/run/{symbol}`, `/api/universe`, `/api/describe`, plus intelligence endpoints `/api/scanner` (day|swing), `/api/insights`, `/api/heatmap`, `/api/analytics`, `/api/markets`, and `/api/morocco/universe|calendar`.
+
 ### Testing
 
-`tests/test_smoke.py` covers all layers with fixtures that inject mock adapters/brokers. Tests are fast; no live network calls required.
+`tests/test_smoke.py` covers all layers with fixtures that inject mock adapters/brokers; `tests/test_intelligence.py`, `tests/test_markets.py`, and `tests/test_web_api.py` cover the intelligence engine, venue calendars, and the new API endpoints. Tests are fast; no live network calls required.
