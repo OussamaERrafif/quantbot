@@ -71,6 +71,8 @@ capability (addressed in Phase 1).
   per-request `create_schema()` calls (create once at app boot).
 - **Expected impact**: safe schema evolution; removes per-request DDL overhead.
 - **Complexity**: Low. **Business value**: Medium-high. **Priority: High**
+- **Status**: **Fixed in Phase 2** — `db/migrations/` (baseline + composite
+  indexes), legacy databases auto-stamped, startup calls `repository.migrate()`.
 
 #### A5. Workflow snapshot vs backtested strategy mismatch — **Medium**
 - **Current issue**: `run_symbol` backtests `ensemble_series` (mean-reversion
@@ -83,6 +85,9 @@ capability (addressed in Phase 1).
   last value (one code path), or backtest the exact snapshot logic.
 - **Expected impact**: removes a silent research/live divergence.
 - **Complexity**: Low. **Business value**: High (signal integrity). **Priority: High**
+- **Status**: **Fixed in Phase 2** — `run_symbol` now takes direction/confidence
+  from the last value of the backtested `ensemble_series` (deadband 0.05); the
+  intraday stochastic mix remains, explicitly live-only, in `trader.py`.
 
 #### A6. Duplicate walk-forward implementations — **Low**
 - **Current issue**: `walk_forward` and `walk_forward_returns` share ~80% of

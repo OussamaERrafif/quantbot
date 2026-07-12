@@ -21,8 +21,8 @@ scoped to be shippable increments; within a phase, items are ordered by
 | 2.1 | ✅ Server-side TTL cache + single-flight for quotes/bars/news/history; timing middleware + X-Cache header (`cache.py`, TTLs configurable via `QB_*_CACHE_TTL`) | 03 §2 | **Critical** | Shipped |
 | 2.2 | ✅ Authentication (HMAC-signed session cookies) + RBAC (viewer/trader/admin) + login & heavy-endpoint rate limiting; `describe()` credential redaction; login overlay in dashboard (`security.py`; enable with `QB_AUTH_ENABLED` + `QB_*_PASSWORD`) | 01-S1,S4,S5 | **Critical** | Shipped |
 | 2.3 | ✅ Provider protocol (R1): `MarketDataProvider` + `YFinanceProvider` + `MarketauxNewsProvider` behind `data/providers.py`; venue registry; contract tests | 01-A1, 03-R1 | **Critical** | Shipped |
-| 2.4 | Alembic migrations; composite indexes; windowed queries; WAL mode (✅ startup-only schema — no more per-request DDL) | 03-D1..D4,D7 | High | Low |
-| 2.5 | Unify snapshot/backtest strategy path (R2); extract workflow steps (R3); shared walk-forward folds (R4) | 01-A5,A6 | High | Low |
+| 2.4 | ✅ Alembic migrations (baseline + index revisions, legacy DBs auto-stamped); composite `(symbol, created_at)` indexes; unique `(symbol, timestamp)` bar upsert; windowed `list_signals(symbol, since, limit)`; SQLite WAL mode; startup runs `repository.migrate()` | 03-D1..D5,D7 | High | Shipped |
+| 2.5 | ✅ Traded snapshot now IS the last value of the backtested `ensemble_series` (R2 — research/live parity); `run_symbol` decomposed into snapshot/persist/route steps (R3); walk-forward fold logic deduplicated (R4) | 01-A5,A6 | High | Shipped |
 | 2.6 | Structured logging + Sentry + Prometheus counters (✅ `/healthz`, ✅ X-Response-Time-Ms timing header) | 01 §3 | High | Low-Med |
 | 2.7 | Migrate to `alpaca-py`; dependency lockfile + pip-audit in CI | 01-S7,S8 | Medium | Medium |
 | 2.8 | Backup/restore: nightly DB backup to object storage + runbook | 03-D8 | High (ops) | Low |

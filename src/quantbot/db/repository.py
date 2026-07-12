@@ -2,35 +2,79 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import logging
+from pathlib import Path
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 from ..models import MarketBar, OrderIntent, Signal
 from .models import Base, MarketBarRecord, OrderRecord, PositionRecord, SignalRecord
 
+logger = logging.getLogger("quantbot.db")
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+LEGACY_BASELINE_REVISION = "0001"
+
 
 class QuantBotRepository:
     def __init__(self, database_url: str) -> None:
+        self.database_url = database_url
         self.engine: Engine = create_engine(database_url, future=True)
+        if database_url.startswith("sqlite"):
+            # WAL lets the web server and trader share one file without
+            # `database is locked` errors; harmless for in-memory DBs.
+            @event.listens_for(self.engine, "connect")
+            def _set_sqlite_pragmas(dbapi_connection, _record):  # pragma: no cover - driver hook
+                cursor = dbapi_connection.cursor()
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.close()
+
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False, future=True)
 
     def create_schema(self) -> None:
         Base.metadata.create_all(self.engine)
 
+    def migrate(self) -> None:
+        """Bring the database to the latest Alembic revision.
+
+        Databases created before Alembic adoption (via `create_schema`) have
+        tables but no version stamp — stamp those at the baseline so only the
+        newer migrations apply.
+        """
+        from alembic import command
+        from alembic.config import Config
+
+        config = Config()
+        config.set_main_option("script_location", str(MIGRATIONS_DIR))
+        # escape %: ConfigParser would treat it as interpolation
+        config.set_main_option("sqlalchemy.url", self.database_url.replace("%", "%%"))
+
+        inspector = inspect(self.engine)
+        if not inspector.has_table("alembic_version") and inspector.has_table("signals"):
+            logger.info("legacy schema detected; stamping baseline revision %s", LEGACY_BASELINE_REVISION)
+            command.stamp(config, LEGACY_BASELINE_REVISION)
+        command.upgrade(config, "head")
+
     def save_market_bar(self, bar: MarketBar) -> int:
+        # Upsert on (symbol, timestamp): re-running a workflow on the same
+        # session updates the bar instead of accumulating duplicates.
         with self.session_factory() as session:
-            record = MarketBarRecord(
-                symbol=bar.symbol,
-                timestamp=bar.timestamp,
-                open=bar.open,
-                high=bar.high,
-                low=bar.low,
-                close=bar.close,
-                volume=bar.volume,
-            )
-            session.add(record)
+            record = session.execute(
+                select(MarketBarRecord).where(
+                    MarketBarRecord.symbol == bar.symbol,
+                    MarketBarRecord.timestamp == bar.timestamp,
+                )
+            ).scalar_one_or_none()
+            if record is None:
+                record = MarketBarRecord(symbol=bar.symbol, timestamp=bar.timestamp)
+                session.add(record)
+            record.open = bar.open
+            record.high = bar.high
+            record.low = bar.low
+            record.close = bar.close
+            record.volume = bar.volume
             session.commit()
             return record.id
 
@@ -125,9 +169,20 @@ class QuantBotRepository:
                 for record in result.scalars()
             ]
 
-    def list_signals(self) -> list[dict[str, object]]:
+    def list_signals(
+        self,
+        symbol: str | None = None,
+        since: datetime | None = None,
+        limit: int = 500,
+    ) -> list[dict[str, object]]:
+        """Most-recent-first signal window; unbounded scans are not offered."""
         with self.session_factory() as session:
-            result = session.execute(select(SignalRecord).order_by(SignalRecord.id.asc()))
+            query = select(SignalRecord).order_by(SignalRecord.id.desc()).limit(max(1, limit))
+            if symbol is not None:
+                query = query.where(SignalRecord.symbol == symbol)
+            if since is not None:
+                query = query.where(SignalRecord.created_at >= since)
+            result = session.execute(query)
             rows: list[dict[str, object]] = []
             for record in result.scalars():
                 rows.append(
@@ -136,6 +191,7 @@ class QuantBotRepository:
                         "direction": record.direction,
                         "confidence": record.confidence,
                         "price": record.price,
+                        "created_at": record.created_at.isoformat() if record.created_at else None,
                         "metadata": json.loads(record.metadata_json),
                     }
                 )

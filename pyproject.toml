@@ -25,6 +25,7 @@ dependencies = [
   "statsmodels>=0.14",
   "uvicorn>=0.30",
   "vaderSentiment>=3.3",
+  "alembic>=1.13",
   "yfinance>=0.2",
 ]
 
@@ -43,6 +44,9 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+quantbot = ["static/*", "templates/*", "db/migrations/*", "db/migrations/versions/*"]
 
 [tool.ruff]
 line-length = 100

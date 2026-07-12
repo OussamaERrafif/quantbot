@@ -54,7 +54,7 @@ The central **`QuantBotApp`** (`src/quantbot/app.py`) is an IoC container that w
 | Portfolio | `portfolio/allocator.py` | Convert signal + constraints → order quantity |
 | Backtest | `backtest/engine.py` | Vectorized equity curve with fee/slippage costs, Sharpe, max drawdown, walk-forward validation (research mode, not production sim) |
 | Execution | `execution/router.py` | Build `OrderIntent`, route to Alpaca paper/live |
-| Persistence | `db/repository.py` | SQLAlchemy 2.0 ORM → SQLite (default) or PostgreSQL |
+| Persistence | `db/repository.py`, `db/migrations/` | SQLAlchemy 2.0 ORM → SQLite (default, WAL mode) or PostgreSQL; Alembic migrations run at web startup via `repository.migrate()` (legacy DBs auto-stamped); market bars upsert on `(symbol, timestamp)`; `list_signals(symbol, since, limit)` returns recent-first windows |
 | State | `state/store.py` | Redis KV store with in-memory fallback for portfolio state |
 | Live data | `live.py` | `LiveDataService`: real quotes/intraday (yfinance), news (Marketaux → yfinance fallback, plus X cashtag posts when `X_BEARER_TOKEN` set), executions (Alpaca → local DB fallback) |
 | Sentiment | `sentiment.py` | VADER + financial lexicon headline scoring; per-symbol aggregation; bounded confidence tilt for the trader |

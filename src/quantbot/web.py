@@ -69,11 +69,15 @@ def create_app(
 
     @asynccontextmanager
     async def _lifespan(_: FastAPI):
-        # Create the schema once here instead of on request hot paths
+        # Bring the schema to head once at startup, never on request hot paths
         try:
-            bot.repository.create_schema()
+            bot.repository.migrate()
         except Exception as exc:
-            logger.warning("schema creation failed at startup: %s", exc)
+            logger.warning("migration failed at startup (%s); falling back to create_schema", exc)
+            try:
+                bot.repository.create_schema()
+            except Exception as fallback_exc:
+                logger.warning("schema creation failed at startup: %s", fallback_exc)
         yield
 
     app = FastAPI(title="QuantBot Dashboard", lifespan=_lifespan)
