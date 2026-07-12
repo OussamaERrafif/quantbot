@@ -46,7 +46,7 @@ scoped to be shippable increments; within a phase, items are ordered by
 | # | Item | Refs | Priority |
 |---|---|---|---|
 | 4.1 | ✅ Alert center (`alerts.py`): price/change% rules persisted in the state store, one-shot trigger + re-arm, `/api/alerts` CRUD + `/api/alerts/check` polling endpoint (trader role for mutations), dashboard Alerts card with browser notifications. Remaining: insight-rule kinds, server push (ties into 4.6 WebSockets) | 02-U11 | High |
-| 4.2 | Intraday scanner (5m/15m), VWAP + volume profile | 04 | High |
+| 4.2 | ✅ Intraday scanner (`intelligence/intraday.py`): session VWAP, opening-range break, volume profile (POC + 70% value area), late-session volume confirmation; `/api/scanner?mode=intraday&interval=5m|15m` (cached bars) + 5M/15M buttons on the Scanner tab; plans flatten by session close | 04 | High |
 | 4.3 | Event-study backtest of scanner components; publish hit rates; calibrate confidence | 04 | High |
 | 4.4 | ✅ Diff-based quote table (rows patched in place, selection/scroll survive refresh); watchlist chips with remove/select; typeahead symbol search over curated US catalog (`markets/us.py`) + BVC catalog via `/api/search` | 02 | High |
 | 4.5 | Persona onboarding (beginner/active/pro presets) + educational tooltips | 02 §3 | Medium |

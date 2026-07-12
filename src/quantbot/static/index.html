@@ -280,11 +280,14 @@
       <div class="ranges" id="scan-mode" role="group" aria-label="Scanner mode">
         <button class="ghost on" data-m="day">DAY</button>
         <button class="ghost" data-m="swing">SWING</button>
+        <button class="ghost" data-m="intraday:5m">5M</button>
+        <button class="ghost" data-m="intraday:15m">15M</button>
       </div>
       <button id="scan-run">SCAN</button>
     </div>
     <div id="scan-out"><div class="note">Day mode scores gap / breakout / volume-surge / momentum / reversal components with an ATR trade plan.
-      Swing mode grades trend (EMA20/50 + ADX), pullback quality, and support/resistance structure.</div></div>
+      Swing mode grades trend (EMA20/50 + ADX), pullback quality, and support/resistance structure.
+      5M / 15M intraday mode scores the live session: VWAP position, opening-range break, volume profile (POC / value area), and late-session volume — plans flatten by the close.</div></div>
   </div>
 
   <!-- ============ INSIGHTS ============ -->
@@ -814,18 +817,19 @@ async function runScan() {
   btn.disabled = true; btn.textContent = 'SCANNING…';
   out.innerHTML = '<div class="loading">fetching histories and scoring setups…</div>';
   try {
-    const d = await api(`/api/scanner?symbols=${symbols.join(',')}&mode=${scanMode}`);
+    const [mode, ivl] = scanMode.split(':');
+    const d = await api(`/api/scanner?symbols=${symbols.join(',')}&mode=${mode}${ivl ? '&interval=' + ivl : ''}`);
     panels.raw.textContent = JSON.stringify(d, null, 2);
     out.innerHTML = '';
     if (d.error) { out.innerHTML = `<div class="error-banner">${esc(d.error)}</div>`; return; }
     const t = document.createElement('table');
-    t.innerHTML = scanMode === 'day'
+    t.innerHTML = mode !== 'swing'
       ? '<thead><tr><th>Ticker</th><th>Direction</th><th>Score</th><th>Entry</th><th>Stop</th><th>Target</th><th>R:R</th><th style="text-align:left;">Leading components</th></tr></thead>'
       : '<thead><tr><th>Ticker</th><th>Direction</th><th>Score</th><th>ADX</th><th>Entry</th><th>Stop</th><th>Target</th><th>R:R</th><th>Hold</th></tr></thead>';
     const tb = t.createTBody();
     for (const s of d.setups) {
       const r = tb.insertRow();
-      if (scanMode === 'day') {
+      if (mode !== 'swing') {
         const comps = Object.entries(s.components || {})
           .filter(([, v]) => Math.abs(v.score) >= 0.2)
           .map(([k, v]) => `${k} ${v.score>0?'+':''}${v.score}`).join(' · ') || '—';
@@ -847,7 +851,8 @@ async function runScan() {
       }
     }
     const cardEl = document.createElement('div'); cardEl.className = 'card';
-    cardEl.innerHTML = `<h3>${scanMode === 'day' ? 'Day-Trade' : 'Swing'} Scanner <span class="src">actionable setups first · not investment advice</span></h3>`;
+    const scanTitle = mode === 'day' ? 'Day-Trade' : mode === 'swing' ? 'Swing' : `Intraday ${ivl.toUpperCase()} (VWAP · opening range · volume profile)`;
+    cardEl.innerHTML = `<h3>${scanTitle} Scanner <span class="src">actionable setups first · not investment advice</span></h3>`;
     const wrap = document.createElement('div'); wrap.className = 'scroll-x'; wrap.appendChild(t);
     cardEl.appendChild(wrap);
     out.appendChild(cardEl);

@@ -22,6 +22,7 @@ from .cache import TTLCache
 from .intelligence.analytics import portfolio_analytics
 from .intelligence.daytrading import day_trade_setup
 from .intelligence.insights import InsightEngine
+from .intelligence.intraday import intraday_setup
 from .intelligence.metals import metals_snapshot
 from .intelligence.swing import swing_setup
 from .live import LiveDataService
@@ -469,18 +470,40 @@ def create_app(
             internal_error(f"positions failed: {e}")
 
     @app.get("/api/scanner")
-    def api_scanner(symbols: str = Query(...), mode: str = "day"):
-        if mode not in {"day", "swing"}:
-            bad_request("mode must be 'day' or 'swing'")
+    def api_scanner(
+        symbols: str = Query(...),
+        mode: str = "day",
+        interval: str = "5m",
+        live_data: LiveDataService = Depends(get_live_service),
+    ):
+        if mode not in {"day", "swing", "intraday"}:
+            bad_request("mode must be 'day', 'swing', or 'intraday'")
+        if mode == "intraday" and interval not in {"5m", "15m"}:
+            bad_request("interval must be '5m' or '15m'")
         sym_list = parse_symbols(symbols)
-        histories, errors = _fetch_histories(sym_list)
         setups = []
-        for symbol, history in histories.items():
-            try:
-                setup = day_trade_setup(symbol, history) if mode == "day" else swing_setup(symbol, history)
-                setups.append(setup.to_dict())
-            except Exception as exc:
-                errors[symbol] = str(exc)
+
+        if mode == "intraday":
+            errors: dict[str, str] = {}
+            for symbol in sym_list:
+                try:
+                    bars, _ = cache.get_or_fetch(
+                        f"ibars:{symbol}:{interval}",
+                        settings.bars_cache_ttl,
+                        partial(live_data.intraday_frame, symbol, "1d", interval),
+                    )
+                    setups.append(intraday_setup(symbol, bars, interval=interval))
+                except Exception as exc:
+                    errors[symbol] = str(exc)
+        else:
+            histories, errors = _fetch_histories(sym_list)
+            for symbol, history in histories.items():
+                try:
+                    setup = day_trade_setup(symbol, history) if mode == "day" else swing_setup(symbol, history)
+                    setups.append(setup.to_dict())
+                except Exception as exc:
+                    errors[symbol] = str(exc)
+
         actionable = [s for s in setups if s["direction"] != SignalDirection.FLAT.value]
         actionable.sort(key=lambda s: -s["score"])
         flat = [s for s in setups if s["direction"] == SignalDirection.FLAT.value]

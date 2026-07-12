@@ -52,6 +52,10 @@ class LiveDataService:
         """Batched real-time-ish quotes with intraday sparkline data."""
         return self.market_provider().quotes(symbols)
 
+    def intraday_frame(self, symbol: str, period: str = "1d", interval: str = "5m") -> pd.DataFrame:
+        """Raw intraday OHLCV bars (used by the intraday scanner)."""
+        return self.market_provider().bars(symbol.upper(), period=period, interval=interval)
+
     def get_intraday(self, symbol: str, period: str = "1d", interval: str = "5m") -> dict[str, Any]:
         """Bars for charting. period/interval follow yfinance conventions."""
         history = self.market_provider().bars(symbol.upper(), period=period, interval=interval)
