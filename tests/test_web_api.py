@@ -58,6 +58,22 @@ def test_api_morocco_calendar(client):
     assert payload["sessions"][0]["name"] == "ramadan"
 
 
+def test_api_search(client):
+    payload = client.get("/api/search?q=msf").json()
+    assert payload["results"][0]["symbol"] == "MSFT"
+    payload = client.get("/api/search?q=maroc+telecom").json()
+    assert any(r["symbol"] == "IAM" for r in payload["results"])
+    assert client.get("/api/search?q=").json()["results"] == []
+    assert client.get("/api/search?q=A&limit=99").status_code == 422  # bounded
+
+
+def test_dashboard_watchlist_assets(client):
+    html = client.get("/").text
+    assert 'id="symbol-search"' in html
+    assert 'id="watch-chips"' in html
+    assert "renderWatchChips" in html
+
+
 def test_api_metals(client):
     payload = client.get("/api/metals").json()
     assert set(payload["metals"]) == {"gold", "silver"}

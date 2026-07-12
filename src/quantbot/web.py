@@ -25,7 +25,15 @@ from .intelligence.insights import InsightEngine
 from .intelligence.metals import metals_snapshot
 from .intelligence.swing import swing_setup
 from .live import LiveDataService
-from .markets import casablanca, list_venues, macro, sector_map, session_calendar, venue_status
+from .markets import (
+    casablanca,
+    list_venues,
+    macro,
+    search_instruments,
+    sector_map,
+    session_calendar,
+    venue_status,
+)
 from .models import SignalDirection
 from .observability import MetricsRegistry, init_sentry
 from .security import SESSION_COOKIE, RateLimiter, redact_url, role_satisfies, sign_token, verify_token
@@ -539,6 +547,10 @@ def create_app(
         except Exception as e:
             logger.error("analytics failed: %s\n%s", e, traceback.format_exc())
             internal_error(f"analytics failed: {e}")
+
+    @app.get("/api/search")
+    def api_search(q: str = Query("", max_length=40), limit: int = Query(10, ge=1, le=25)):
+        return {"results": search_instruments(q, limit=limit)}
 
     @app.get("/api/alerts")
     def api_alerts_list(app_bot: QuantBotApp = Depends(get_bot)):

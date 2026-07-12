@@ -84,6 +84,39 @@ def test_venue_status_shape():
     assert {"venue", "exchange", "status", "local_time", "currency"} <= set(status)
 
 
+def test_search_instruments_across_venues():
+    from quantbot.markets import search_instruments
+
+    # symbol-prefix hit, US catalog
+    hits = search_instruments("AAP")
+    assert hits[0]["symbol"] == "AAPL" and hits[0]["venue"] == "us"
+
+    # BVC catalog included
+    hits = search_instruments("ATW")
+    assert hits[0]["symbol"] == "ATW" and hits[0]["venue"] == "casablanca"
+
+    # name-substring fallback, prefix matches ranked first
+    hits = search_instruments("gold")
+    assert any(h["symbol"] == "GLD" for h in hits)
+
+    # cross-venue name search reaches Moroccan names too
+    hits = search_instruments("attijari")
+    assert hits and hits[0]["symbol"] == "ATW"
+
+    assert search_instruments("") == []
+    assert search_instruments("ZZZZZZ") == []
+    assert len(search_instruments("A", limit=5)) == 5
+
+
+def test_us_catalog_shape():
+    from quantbot.markets.us import us_instruments, us_sector_map
+
+    instruments = us_instruments()
+    assert all({"symbol", "name", "sector", "kind"} <= set(i) for i in instruments)
+    sectors = us_sector_map()
+    assert sectors["SPY"] == "Index ETF" and sectors["JPM"] == "Financials"
+
+
 def test_bam_macro_summary():
     from quantbot.markets import macro
 

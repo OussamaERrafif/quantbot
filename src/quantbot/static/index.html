@@ -193,9 +193,11 @@
 <div class="content">
   <!-- ============ LIVE ============ -->
   <div class="panel active" id="panel-live" role="tabpanel">
-    <div class="input-row">
-      <input id="watch-input" placeholder="Watchlist symbols, comma-separated" aria-label="Watchlist symbols" />
-      <button id="watch-apply">SET WATCHLIST</button>
+    <div class="input-row" style="align-items:center;">
+      <div id="watch-chips" role="list" aria-label="Watchlist" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      <input id="symbol-search" list="symbol-suggestions" placeholder="Add symbol… (US + BVC search)"
+             aria-label="Search and add symbol" autocomplete="off" style="flex:0 1 auto;min-width:220px;" />
+      <datalist id="symbol-suggestions"></datalist>
     </div>
     <div class="live-grid">
       <div class="live-col">
@@ -400,17 +402,67 @@ function getMoroccoUniverse() {
   return moroccoUniversePromise;
 }
 getMoroccoUniverse().catch(() => {});
-$('watch-input').value = watchlist.join(', ');
 $('scan-input').value = watchlist.join(', ');
 $('ins-input').value = watchlist.join(', ');
 
-$('watch-apply').addEventListener('click', () => {
-  watchlist = $('watch-input').value.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean);
-  if (!watchlist.length) return;
+// ---------- watchlist chips + symbol search (4.4) ----------
+function renderWatchChips() {
+  const box = $('watch-chips'); box.innerHTML = '';
+  for (const sym of watchlist) {
+    const chip = document.createElement('span');
+    chip.setAttribute('role', 'listitem');
+    chip.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:4px 8px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;font-size:12px;cursor:pointer;' +
+      (sym === selected ? 'border-color:var(--amber);' : '');
+    chip.innerHTML = `<b>${esc(sym)}</b><button class="ghost" aria-label="Remove ${esc(sym)}" data-chip-del="${esc(sym)}" style="padding:0 4px;">✕</button>`;
+    chip.addEventListener('click', e => { if (!e.target.dataset?.chipDel) selectSymbol(sym); });
+    box.appendChild(chip);
+  }
+}
+
+function applyWatchlist(next) {
+  const cleaned = [...new Set(next.map(s => s.trim().toUpperCase()).filter(Boolean))];
+  if (!cleaned.length) return;
+  watchlist = cleaned;
   localStorage.setItem('qb-watchlist', watchlist.join(','));
   if (!watchlist.includes(selected)) selectSymbol(watchlist[0]);
+  renderWatchChips();
   refreshQuotes(); refreshNews(); refreshHeatmap();
+}
+
+$('watch-chips').addEventListener('click', e => {
+  const sym = e.target.dataset?.chipDel;
+  if (sym && watchlist.length > 1) applyWatchlist(watchlist.filter(s => s !== sym));
 });
+
+let searchTimer = null;
+$('symbol-search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = $('symbol-search').value.trim();
+  if (q.length < 1) return;
+  searchTimer = setTimeout(async () => {
+    try {
+      const r = await api('/api/search?q=' + encodeURIComponent(q));
+      const dl = $('symbol-suggestions'); dl.innerHTML = '';
+      for (const hit of r.results || []) {
+        const opt = document.createElement('option');
+        opt.value = hit.symbol;
+        opt.label = `${hit.name} · ${hit.venue === 'casablanca' ? 'BVC' : 'US'}`;
+        dl.appendChild(opt);
+      }
+    } catch (_) {}
+  }, 250);
+});
+
+function addSearchedSymbol() {
+  const sym = $('symbol-search').value.trim().toUpperCase().split(/\s/)[0];
+  if (!sym) return;
+  $('symbol-search').value = '';
+  applyWatchlist([...watchlist, sym]);
+  selectSymbol(sym);
+}
+$('symbol-search').addEventListener('keydown', e => { if (e.key === 'Enter') addSearchedSymbol(); });
+$('symbol-search').addEventListener('change', addSearchedSymbol);
+renderWatchChips();
 
 function sparkHTML(values) {
   if (!values || values.length < 2) return '';
@@ -428,16 +480,28 @@ async function refreshQuotes() {
     const d = await api('/api/quotes?symbols=' + watchlist.join(','));
     if (d.error) throw new Error(d.error);
     feedOk(true);
+    // Diff-based update (4.4): patch rows in place keyed by symbol — no
+    // rebuild flicker, selection and scroll position survive refreshes.
     const tbody = $('quotes-table').querySelector('tbody');
-    tbody.innerHTML = '';
+    const wanted = new Set(d.quotes.map(q => q.symbol));
+    for (const tr of [...tbody.rows]) {
+      if (!wanted.has(tr.dataset.sym)) tr.remove();
+    }
+    const rowBySym = {};
+    for (const tr of tbody.rows) rowBySym[tr.dataset.sym] = tr;
+
     for (const q of d.quotes) {
       lastQuotes[q.symbol] = q;
-      const tr = tbody.insertRow();
+      let tr = rowBySym[q.symbol];
+      if (!tr) {
+        tr = tbody.insertRow();
+        tr.dataset.sym = q.symbol;
+        tr.addEventListener('click', () => selectSymbol(q.symbol));
+      }
       tr.className = 'clickable' + (q.symbol === selected ? ' selected' : '');
-      tr.addEventListener('click', () => selectSymbol(q.symbol));
       if (q.error) { tr.innerHTML = `<td>${esc(q.symbol)}</td><td colspan="8" class="red">${esc(q.error)}</td>`; continue; }
       const up = (q.change ?? 0) >= 0, cls = up ? 'green' : 'red', arrow = up ? '▲' : '▼';
-      tr.innerHTML = `
+      const html = `
         <td style="font-weight:700;">${esc(q.symbol)}</td>
         <td class="amber" style="font-weight:700;">${fmtSymbolMoney(q.symbol, q.last)}</td>
         <td class="${cls}">${arrow} ${q.change==null?'—':(q.change>=0?'+':'')+fmtSymbolMoney(q.symbol, q.change)}</td>
@@ -445,6 +509,7 @@ async function refreshQuotes() {
         <td>${fmtSymbolMoney(q.symbol, q.open)}</td><td>${fmtSymbolMoney(q.symbol, q.high)}</td><td>${fmtSymbolMoney(q.symbol, q.low)}</td>
         <td>${fmtInt(q.volume)}</td>
         <td style="text-align:left;">${sparkHTML(q.spark)}</td>`;
+      if (tr.innerHTML !== html) tr.innerHTML = html;
     }
     $('quotes-updated').textContent = '· updated ' + new Date().toLocaleTimeString();
     updateChartHead();
@@ -506,8 +571,9 @@ async function refreshHeatmap() {
 function selectSymbol(sym) {
   selected = sym;
   localStorage.setItem('qb-selected', sym);
+  renderWatchChips();
   document.querySelectorAll('#quotes-table tbody tr').forEach(tr => {
-    tr.classList.toggle('selected', tr.cells[0].textContent === sym);
+    tr.classList.toggle('selected', tr.dataset.sym === sym);
   });
   updateChartHead();
   refreshChart();
