@@ -145,7 +145,7 @@ def test_market_data_adapters_live_parsers_use_injected_clients() -> None:
             self.df = pd.DataFrame({"close": [100.0, 101.0]}, index=pd.RangeIndex(2))
 
     class FakeAlpacaClient:
-        def get_bars(self, symbol: str, timeframe: str, limit: int) -> FakeBars:
+        def get_stock_bars(self, symbol: str, timeframe: str, limit: int) -> FakeBars:
             return FakeBars()
 
     class FakeResponse:
@@ -617,9 +617,9 @@ def test_cli_parser_accepts_web_command() -> None:
 
 
 def test_live_parses_old_and_new_yfinance_news_schemas() -> None:
-    from quantbot.live import LiveDataService
+    from quantbot.data.providers import YFinanceProvider
 
-    old_item = LiveDataService._parse_yf_news_item(
+    old_item = YFinanceProvider.parse_news_item(
         "SPY",
         {"title": "Old format", "publisher": "Reuters", "providerPublishTime": 1718000000, "link": "http://x"},
     )
@@ -628,7 +628,7 @@ def test_live_parses_old_and_new_yfinance_news_schemas() -> None:
     assert old_item["url"] == "http://x"
     assert old_item["published_at"].startswith("2024-")
 
-    new_item = LiveDataService._parse_yf_news_item(
+    new_item = YFinanceProvider.parse_news_item(
         "SPY",
         {
             "content": {
@@ -642,7 +642,7 @@ def test_live_parses_old_and_new_yfinance_news_schemas() -> None:
     assert new_item is not None
     assert new_item["source"] == "Bloomberg"
     assert new_item["url"] == "http://y"
-    assert LiveDataService._parse_yf_news_item("SPY", {"content": {}}) is None
+    assert YFinanceProvider.parse_news_item("SPY", {"content": {}}) is None
 
 
 def test_terminal_sparkline_and_chart_handle_sparse_data() -> None:

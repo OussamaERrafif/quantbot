@@ -15,15 +15,13 @@ from .strategies.signals import (
     cross_sectional_momentum,
     cross_sectional_weights,
     ensemble_series,
-    ensemble_snapshot,
-    mean_reversion_snapshot,
-    momentum_snapshot,
     realized_vol_percentile,
     regime_weights,
     trend_efficiency,
 )
 
 STRATEGY_STOP_WINDOW = 30
+SIGNAL_DEADBAND = 0.05  # |ensemble| below this is noise, not a position
 
 logger = logging.getLogger("quantbot.workflow")
 
@@ -85,20 +83,9 @@ class TradingWorkflow:
         walk_forward = self.app.backtest_engine.walk_forward(close_prices, signal_series)
         backtest["walk_forward"] = walk_forward
 
-        # Regime-adaptive weighting: trending market -> overweight momentum,
-        # choppy market -> overweight mean reversion (weights switch, not logic)
-        efficiency_value = trend_efficiency(close_prices).iloc[-1]
-        efficiency = float(efficiency_value) if pd.notna(efficiency_value) else 0.5
-        mean_reversion_weight, momentum_weight = regime_weights(efficiency)
-
-        mean_reversion = mean_reversion_snapshot(close_prices, window=min(20, len(close_prices)), threshold=1.0)
-        momentum = momentum_snapshot(returns, lookback=min(5, len(close_prices)))
-        direction, confidence = ensemble_snapshot(
-            mean_reversion,
-            momentum,
-            mean_reversion_weight=mean_reversion_weight,
-            momentum_weight=momentum_weight,
-        )
+        # The traded snapshot IS the last value of the backtested series, so
+        # the strategy we validate is exactly the strategy we trade.
+        direction, confidence = self._snapshot_from_series(signal_series)
 
         # Regime filter: scale risk down (to zero in extremes) when realized vol is elevated
         vol_percentile = realized_vol_percentile(returns)
@@ -112,6 +99,11 @@ class TradingWorkflow:
         if confidence <= 0.0:
             direction, confidence = SignalDirection.FLAT, 0.0
 
+        # Regime diagnostics for the signal metadata (weights live inside ensemble_series)
+        efficiency_value = trend_efficiency(close_prices).iloc[-1]
+        efficiency = float(efficiency_value) if pd.notna(efficiency_value) else 0.5
+        _, momentum_weight = regime_weights(efficiency)
+
         if stop_scalar == 0.0:
             logger.warning("strategy stop active for %s (trailing sharpe %.2f)", symbol, trailing_sharpe or 0.0)
         logger.info(
@@ -124,11 +116,6 @@ class TradingWorkflow:
         )
 
         current_price = float(close_prices.iloc[-1])
-        if len(history.index) > 0 and isinstance(history.index[-1], pd.Timestamp):
-            timestamp = history.index[-1].to_pydatetime()
-        else:
-            timestamp = datetime.now(timezone.utc)
-
         signal = Signal(
             symbol=symbol,
             direction=direction,
@@ -142,43 +129,13 @@ class TradingWorkflow:
                 "strategy_stop": "active" if stop_scalar == 0.0 else "inactive",
             },
         )
+
         signal_id = None
-        order_id = None
         bar_id = None
-
         if persist:
-            signal_id = self.app.repository.save_signal(signal)
-            bar_id = self.app.repository.save_market_bar(
-                MarketBar(
-                    symbol=symbol,
-                    timestamp=timestamp,
-                    open=float(history["Open"].iloc[-1]),
-                    high=float(history["High"].iloc[-1]) if "High" in history else current_price,
-                    low=float(history["Low"].iloc[-1]) if "Low" in history else current_price,
-                    close=current_price,
-                    volume=float(history["Volume"].iloc[-1]) if "Volume" in history else 0.0,
-                )
-            )
+            signal_id, bar_id = self._persist_signal_and_bar(symbol, history, signal, current_price)
 
-        daily_volatility = float(returns.std(ddof=0))
-        if not np.isfinite(daily_volatility) or daily_volatility <= 0.0:
-            daily_volatility = 0.02
-        annual_volatility = daily_volatility * float(np.sqrt(TRADING_DAYS_PER_YEAR))
-
-        stored_state = self.app.state_store.load_portfolio_state()
-        equity = stored_state.equity if stored_state is not None else self.app.settings.starting_equity
-
-        if self.app.risk_engine.is_actionable(signal):
-            quantity = self.app.portfolio_allocator.target_quantity(
-                signal,
-                price=current_price,
-                realized_volatility=annual_volatility,
-                equity=equity,
-            )
-            if quantity > 0.0:
-                order = self.app.order_router.build_order(signal, quantity=quantity)
-                if persist:
-                    order_id = self.app.repository.save_order(order)
+        order_id = self._route_order(signal, current_price, returns, persist)
 
         if persist:
             self.app.state_store.save_run_summary(
@@ -207,6 +164,70 @@ class TradingWorkflow:
             bar_id=bar_id,
             backtest=backtest,
         )
+
+    @staticmethod
+    def _snapshot_from_series(signal_series: pd.Series) -> tuple[SignalDirection, float]:
+        raw = float(signal_series.iloc[-1]) if len(signal_series) else 0.0
+        if not np.isfinite(raw) or abs(raw) < SIGNAL_DEADBAND:
+            return SignalDirection.FLAT, 0.0
+        direction = SignalDirection.LONG if raw > 0 else SignalDirection.SHORT
+        return direction, min(1.0, abs(raw))
+
+    def _persist_signal_and_bar(
+        self,
+        symbol: str,
+        history: pd.DataFrame,
+        signal: Signal,
+        current_price: float,
+    ) -> tuple[int, int]:
+        if len(history.index) > 0 and isinstance(history.index[-1], pd.Timestamp):
+            timestamp = history.index[-1].to_pydatetime()
+        else:
+            timestamp = datetime.now(timezone.utc)
+
+        signal_id = self.app.repository.save_signal(signal)
+        bar_id = self.app.repository.save_market_bar(
+            MarketBar(
+                symbol=symbol,
+                timestamp=timestamp,
+                open=float(history["Open"].iloc[-1]),
+                high=float(history["High"].iloc[-1]) if "High" in history else current_price,
+                low=float(history["Low"].iloc[-1]) if "Low" in history else current_price,
+                close=current_price,
+                volume=float(history["Volume"].iloc[-1]) if "Volume" in history else 0.0,
+            )
+        )
+        return signal_id, bar_id
+
+    def _route_order(
+        self,
+        signal: Signal,
+        current_price: float,
+        returns: pd.Series,
+        persist: bool,
+    ) -> int | None:
+        if not self.app.risk_engine.is_actionable(signal):
+            return None
+
+        daily_volatility = float(returns.std(ddof=0))
+        if not np.isfinite(daily_volatility) or daily_volatility <= 0.0:
+            daily_volatility = 0.02
+        annual_volatility = daily_volatility * float(np.sqrt(TRADING_DAYS_PER_YEAR))
+
+        stored_state = self.app.state_store.load_portfolio_state()
+        equity = stored_state.equity if stored_state is not None else self.app.settings.starting_equity
+
+        quantity = self.app.portfolio_allocator.target_quantity(
+            signal,
+            price=current_price,
+            realized_volatility=annual_volatility,
+            equity=equity,
+        )
+        if quantity <= 0.0:
+            return None
+
+        order = self.app.order_router.build_order(signal, quantity=quantity)
+        return self.app.repository.save_order(order) if persist else None
 
     def run_universe(
         self,

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>QuantBot Terminal</title>
+<title>QuantBot — Trading & Market Intelligence</title>
 <script src="/static/lightweight-charts.standalone.production.js"></script>
 <style>
   :root {
@@ -11,6 +11,7 @@
     --surface: #0e1217;
     --surface2: #131a22;
     --border: #232c38;
+    --grid: #161d26;
     --text: #d8e0ea;
     --muted: #71808f;
     --amber: #ff9f1a;
@@ -22,37 +23,53 @@
     --font: 'Segoe UI', -apple-system, sans-serif;
     --mono: 'Cascadia Code', 'Consolas', 'JetBrains Mono', monospace;
   }
+  [data-theme="light"] {
+    --bg: #eef1f5;
+    --surface: #ffffff;
+    --surface2: #e7ecf2;
+    --border: #cdd6e0;
+    --grid: #e2e8ef;
+    --text: #1a2433;
+    --muted: #5b6b7d;
+    --amber: #b45f06;
+    --amber-dim: #8a4f0d;
+    --green: #157a45;
+    --red: #c62828;
+    --yellow: #8a6d00;
+    --blue: #1565c0;
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: var(--bg); color: var(--text); font-family: var(--mono); }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
   ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
 
   .header { background: var(--surface); border-bottom: 2px solid var(--amber); padding: 10px 20px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .logo { background: var(--amber); color: #000; font-weight: 800; padding: 4px 10px; letter-spacing: .08em; font-size: 14px; }
-  .mkt-status { display: flex; gap: 16px; align-items: center; margin-left: auto; font-size: 12px; color: var(--muted); }
+  .logo { background: var(--amber); color: var(--surface); font-weight: 800; padding: 4px 10px; letter-spacing: .08em; font-size: 14px; }
+  .mkt-status { display: flex; gap: 16px; align-items: center; margin-left: auto; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
   .mkt-status b { color: var(--text); font-weight: 600; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
   .dot.open { background: var(--green); box-shadow: 0 0 6px var(--green); }
   .dot.closed { background: var(--red); }
-  .dot.pre, .dot.after { background: var(--yellow); }
+  .dot.pre, .dot.after, .dot.auction { background: var(--yellow); }
 
-  .tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); padding: 0 12px; }
-  .tab { padding: 9px 18px; cursor: pointer; color: var(--muted); font-size: 13px; border-bottom: 2px solid transparent; user-select: none; letter-spacing: .04em; }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); padding: 0 12px; overflow-x: auto; }
+  .tab { padding: 9px 18px; cursor: pointer; color: var(--muted); font-size: 13px; border: none; background: none; font-family: var(--mono); border-bottom: 2px solid transparent; user-select: none; letter-spacing: .04em; white-space: nowrap; }
   .tab:hover { color: var(--text); }
-  .tab.active { color: var(--amber); border-color: var(--amber); }
+  .tab[aria-selected="true"] { color: var(--amber); border-color: var(--amber); }
   .content { padding: 14px 18px; }
   .panel { display: none; }
   .panel.active { display: block; }
 
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 12px 14px; margin-bottom: 12px; }
-  .card h3 { font-size: 11px; font-weight: 700; color: var(--amber); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .card h3 { font-size: 11px; font-weight: 700; color: var(--amber); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .card h3 .src { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .stat { background: var(--bg); border: 1px solid var(--border); border-radius: 3px; padding: 8px 12px; }
   .stat .label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .stat .value { font-size: 16px; font-weight: 600; margin-top: 2px; }
-  .green { color: var(--green); } .red { color: var(--red); } .yellow { color: var(--yellow); } .amber { color: var(--amber); }
+  .stat .value { font-size: 16px; font-weight: 600; margin-top: 2px; word-break: break-word; }
+  .green { color: var(--green); } .red { color: var(--red); } .yellow { color: var(--yellow); } .amber { color: var(--amber); } .muted { color: var(--muted); }
 
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -63,36 +80,37 @@
   tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
 
   .badge { display: inline-block; padding: 1px 7px; border-radius: 3px; font-size: 10px; font-weight: 700; text-transform: uppercase; }
-  .badge.long, .badge.buy, .badge.pass, .badge.filled, .badge.open-s { background: rgba(47,213,117,.15); color: var(--green); }
-  .badge.short, .badge.sell, .badge.fail, .badge.rejected, .badge.canceled { background: rgba(255,77,77,.15); color: var(--red); }
-  .badge.flat, .badge.optional, .badge.inactive-s { background: rgba(113,128,143,.18); color: var(--muted); }
-  .badge.queued, .badge.new, .badge.accepted, .badge.supporting { background: rgba(227,179,65,.15); color: var(--yellow); }
+  .badge.long, .badge.buy, .badge.pass, .badge.filled, .badge.low { background: rgba(47,213,117,.15); color: var(--green); }
+  .badge.short, .badge.sell, .badge.fail, .badge.rejected, .badge.canceled, .badge.high { background: rgba(255,77,77,.15); color: var(--red); }
+  .badge.flat, .badge.optional { background: rgba(113,128,143,.18); color: var(--muted); }
+  .badge.queued, .badge.new, .badge.accepted, .badge.supporting, .badge.medium { background: rgba(227,179,65,.15); color: var(--yellow); }
   .badge.core, .badge.alpaca, .badge.marketaux { background: rgba(255,159,26,.15); color: var(--amber); }
   .badge.local, .badge.yfinance { background: rgba(88,166,255,.15); color: var(--blue); }
 
-  .input-row { display: flex; gap: 8px; margin-bottom: 12px; }
-  .input-row input { flex: 1; padding: 7px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-size: 13px; outline: none; font-family: var(--mono); }
+  .input-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .input-row input { flex: 1; min-width: 180px; padding: 7px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-size: 13px; outline: none; font-family: var(--mono); }
   .input-row input:focus { border-color: var(--amber); }
-  button { padding: 7px 16px; background: var(--amber); color: #000; border: none; border-radius: 3px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: var(--mono); letter-spacing: .04em; }
-  button:hover { background: #ffb347; }
+  button { padding: 7px 16px; background: var(--amber); color: var(--surface); border: none; border-radius: 3px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: var(--mono); letter-spacing: .04em; }
+  button:hover { filter: brightness(1.15); }
   button:disabled { opacity: .5; cursor: not-allowed; }
   button.ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
-  button.ghost:hover { color: var(--amber); border-color: var(--amber); }
+  button.ghost:hover { color: var(--amber); border-color: var(--amber); filter: none; }
   button.ghost.on { color: var(--amber); border-color: var(--amber); }
 
   .error-banner { background: rgba(255,77,77,.1); border: 1px solid var(--red); border-radius: 3px; padding: 10px 14px; color: var(--red); font-size: 12px; margin-bottom: 12px; }
   .loading { color: var(--muted); font-size: 12px; padding: 18px; text-align: center; }
   .pre { font-size: 11px; white-space: pre-wrap; word-break: break-all; background: var(--bg); padding: 12px; border-radius: 3px; border: 1px solid var(--border); }
+  .note { font-size: 11px; color: var(--muted); line-height: 1.5; }
 
   .live-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 12px; }
   .live-col { min-width: 0; }
   .scroll-y { max-height: 420px; overflow-y: auto; }
-  canvas { width: 100%; display: block; }
+  .scroll-x { overflow-x: auto; }
   .chart-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
   .chart-head .sym { font-size: 20px; font-weight: 800; color: var(--text); }
   .chart-head .px { font-size: 20px; font-weight: 700; color: var(--amber); }
   .chart-head .chg { font-size: 13px; font-weight: 600; }
-  .ranges { margin-left: auto; display: flex; gap: 4px; }
+  .ranges { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
   .news-item { padding: 7px 4px; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.45; display: flex; gap: 8px; }
   .news-item .t { color: var(--amber); flex-shrink: 0; }
   .news-item .s { color: var(--muted); flex-shrink: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
@@ -102,53 +120,103 @@
   .spark.dn { color: var(--red); }
   .blink { animation: blink 1s step-start infinite; }
   @keyframes blink { 50% { opacity: .4; } }
-  @media (max-width: 1100px) { .live-grid { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .blink { animation: none; } }
+
+  /* score meter */
+  .meter { display: inline-block; width: 72px; height: 8px; background: var(--surface2); border-radius: 4px; overflow: hidden; vertical-align: middle; }
+  .meter i { display: block; height: 100%; background: var(--amber); }
+  .meter.g i { background: var(--green); } .meter.r i { background: var(--red); }
+
+  /* insight cards */
+  .insight { border: 1px solid var(--border); border-left: 3px solid var(--amber); border-radius: 4px; background: var(--bg); padding: 10px 12px; margin-bottom: 10px; }
+  .insight.long { border-left-color: var(--green); }
+  .insight.short { border-left-color: var(--red); }
+  .insight .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; font-weight: 700; }
+  .insight .exp { font-size: 12px; color: var(--muted); margin: 6px 0; line-height: 1.5; }
+  .insight .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 10px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); }
+  .plan { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; margin-top: 6px; }
+  .plan b { color: var(--text); }
+
+  /* heatmap */
+  .hm { display: flex; gap: 6px; flex-wrap: wrap; }
+  .hm .tile { min-width: 84px; flex: 1; border-radius: 3px; padding: 8px 10px; color: #fff; font-size: 12px; }
+  .hm .tile .p { font-size: 11px; opacity: .9; }
+
+  @media (max-width: 1100px) { .live-grid, .grid3, .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { .content { padding: 10px 8px; } .mkt-status { gap: 8px; } }
+
+  /* login overlay */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: none; align-items: center; justify-content: center; z-index: 100; }
+  .overlay.show { display: flex; }
+  .login-box { background: var(--surface); border: 1px solid var(--border); border-top: 2px solid var(--amber); border-radius: 4px; padding: 22px 26px; width: 320px; }
+  .login-box h2 { font-size: 13px; letter-spacing: .1em; color: var(--amber); margin-bottom: 14px; }
+  .login-box input { width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-family: var(--mono); margin-bottom: 10px; }
+  .login-box input:focus { border-color: var(--amber); outline: none; }
+  .login-box .err { color: var(--red); font-size: 11px; min-height: 14px; margin-bottom: 8px; }
 </style>
 </head>
 <body>
-<div class="header">
+<div class="header" role="banner">
   <div class="logo">QUANTBOT</div>
-  <div style="color:var(--muted);font-size:12px;">LIVE MARKET TERMINAL</div>
+  <div style="color:var(--muted);font-size:12px;">TRADING &amp; MARKET INTELLIGENCE</div>
   <div class="mkt-status">
-    <span id="mkt-dot"><span class="dot closed"></span><b id="mkt-state">…</b></span>
-    <span>NY <b id="mkt-ny">--:--:--</b></span>
+    <span id="mkt-us"><span class="dot closed"></span>US <b id="mkt-us-state">…</b></span>
+    <span id="mkt-ma"><span class="dot closed"></span>CASABLANCA <b id="mkt-ma-state">…</b></span>
     <span>LOCAL <b id="mkt-local">--:--:--</b></span>
     <span id="feed-state" class="blink" style="color:var(--green);">● FEED</span>
+    <button class="ghost" id="theme-toggle" aria-label="Toggle light/dark theme" title="Toggle theme">◐ THEME</button>
   </div>
 </div>
-<div class="tabs" id="tabs">
-  <div class="tab active" data-tab="live">Live Market</div>
-  <div class="tab" data-tab="run">Workflow</div>
-  <div class="tab" data-tab="universe">Universe</div>
-  <div class="tab" data-tab="system">System</div>
-  <div class="tab" data-tab="raw">Raw</div>
+<nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard sections">
+  <button class="tab" role="tab" aria-selected="true" data-tab="live">Live Market</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="scanner">Scanner</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="insights">Insights</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="morocco">Morocco</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="run">Workflow</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="universe">Universe</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="system">System</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="raw">Raw</button>
+</nav>
+
+<div class="overlay" id="login-overlay" role="dialog" aria-modal="true" aria-label="Sign in">
+  <div class="login-box">
+    <h2>QUANTBOT — SIGN IN</h2>
+    <input type="password" id="login-password" placeholder="Password" aria-label="Password" autocomplete="current-password" />
+    <div class="err" id="login-error"></div>
+    <button id="login-submit" style="width:100%;">SIGN IN</button>
+  </div>
 </div>
 
 <div class="content">
   <!-- ============ LIVE ============ -->
-  <div class="panel active" id="panel-live">
+  <div class="panel active" id="panel-live" role="tabpanel">
     <div class="input-row">
-      <input id="watch-input" placeholder="Watchlist symbols, comma-separated" />
+      <input id="watch-input" placeholder="Watchlist symbols, comma-separated" aria-label="Watchlist symbols" />
       <button id="watch-apply">SET WATCHLIST</button>
     </div>
     <div class="live-grid">
       <div class="live-col">
         <div class="card">
           <h3>Market Monitor <span class="src" id="quotes-updated"></span></h3>
-          <div class="scroll-y"><table id="quotes-table"><thead>
+          <div class="scroll-y scroll-x"><table id="quotes-table"><thead>
             <tr><th>Ticker</th><th>Last</th><th>Chg</th><th>Chg%</th><th>Open</th><th>High</th><th>Low</th><th>Volume</th><th style="text-align:left;">Intraday</th></tr>
           </thead><tbody></tbody></table></div>
         </div>
         <div class="card">
+          <h3>Watchlist Heatmap <span class="src">change % by sector</span></h3>
+          <div class="hm" id="heatmap"><div class="loading">loading…</div></div>
+        </div>
+        <div class="card">
           <h3>Positions / P&amp;L <span class="src" id="pos-src"></span></h3>
           <div id="portfolio-strip" style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
-          <div class="scroll-y" style="max-height:200px;"><table id="pos-table"><thead>
+          <div class="scroll-y scroll-x" style="max-height:200px;"><table id="pos-table"><thead>
             <tr><th>Ticker</th><th>Qty</th><th>Avg Px</th><th>Last</th><th>Mkt Value</th><th>Unreal P&amp;L</th><th>Real P&amp;L</th></tr>
           </thead><tbody></tbody></table></div>
         </div>
         <div class="card">
           <h3>Executions <span class="src" id="exec-src"></span></h3>
-          <div class="scroll-y" style="max-height:260px;"><table id="exec-table"><thead>
+          <div class="scroll-y scroll-x" style="max-height:260px;"><table id="exec-table"><thead>
             <tr><th>Time</th><th>ID</th><th>Ticker</th><th>Side</th><th>Qty</th><th>Type</th><th>Limit</th><th>Fill Px</th><th>Status</th></tr>
           </thead><tbody></tbody></table></div>
         </div>
@@ -159,7 +227,7 @@
             <span class="sym" id="chart-sym">—</span>
             <span class="px" id="chart-px"></span>
             <span class="chg" id="chart-chg"></span>
-            <div class="ranges" id="chart-ranges">
+            <div class="ranges" id="chart-ranges" role="group" aria-label="Chart range">
               <button class="ghost on" data-r="1d:5m">1D</button>
               <button class="ghost" data-r="5d:15m">5D</button>
               <button class="ghost" data-r="1mo:1h">1M</button>
@@ -167,7 +235,7 @@
               <button class="ghost" data-r="1y:1d">1Y</button>
               <button class="ghost" data-r="5y:1wk">5Y</button>
             </div>
-            <div class="ranges" id="chart-types">
+            <div class="ranges" id="chart-types" role="group" aria-label="Chart type">
               <button class="ghost on" data-t="candles">CANDLES</button>
               <button class="ghost" data-t="area">AREA</button>
             </div>
@@ -183,27 +251,102 @@
     </div>
   </div>
 
+  <!-- ============ SCANNER ============ -->
+  <div class="panel" id="panel-scanner" role="tabpanel">
+    <div class="input-row">
+      <input id="scan-input" placeholder="Symbols to scan (e.g. SPY, QQQ, NVDA, TSLA)" aria-label="Scanner symbols" />
+      <div class="ranges" id="scan-mode" role="group" aria-label="Scanner mode">
+        <button class="ghost on" data-m="day">DAY</button>
+        <button class="ghost" data-m="swing">SWING</button>
+      </div>
+      <button id="scan-run">SCAN</button>
+    </div>
+    <div id="scan-out"><div class="note">Day mode scores gap / breakout / volume-surge / momentum / reversal components with an ATR trade plan.
+      Swing mode grades trend (EMA20/50 + ADX), pullback quality, and support/resistance structure.</div></div>
+  </div>
+
+  <!-- ============ INSIGHTS ============ -->
+  <div class="panel" id="panel-insights" role="tabpanel">
+    <div class="input-row">
+      <input id="ins-input" placeholder="Symbols (e.g. SPY, QQQ, NVDA, TSLA)" aria-label="Insights symbols" />
+      <button class="ghost" id="ins-news" aria-pressed="false" title="Blend news sentiment into insights (slower)">+ NEWS</button>
+      <button id="ins-run">GENERATE</button>
+    </div>
+    <div id="ins-out"><div class="note">The insights engine ranks explainable opportunities — unusual volume, gaps, breakouts,
+      day/swing setups, overextension — by signal strength × confidence, discounted by risk. Each insight carries supporting
+      indicators and a trade plan.</div></div>
+  </div>
+
+  <!-- ============ MOROCCO ============ -->
+  <div class="panel" id="panel-morocco" role="tabpanel">
+    <div id="ma-out"><div class="loading">loading Casablanca market data…</div></div>
+  </div>
+
   <!-- ============ OTHER PANELS ============ -->
-  <div class="panel" id="panel-run"></div>
-  <div class="panel" id="panel-universe"></div>
-  <div class="panel" id="panel-system"><div class="loading">loading…</div></div>
-  <div class="panel" id="panel-raw"><div class="pre" id="raw-json">Run anything to see its raw JSON here.</div></div>
+  <div class="panel" id="panel-run" role="tabpanel"></div>
+  <div class="panel" id="panel-universe" role="tabpanel"></div>
+  <div class="panel" id="panel-system" role="tabpanel"><div class="loading">loading…</div></div>
+  <div class="panel" id="panel-raw" role="tabpanel"><div class="pre" id="raw-json">Run anything to see its raw JSON here.</div></div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
 const panels = { run: $('panel-run'), universe: $('panel-universe'), system: $('panel-system'), raw: $('raw-json') };
-async function api(path) { const r = await fetch(path); if (!r.ok) throw new Error(r.status + ' ' + r.statusText); return r.json(); }
+async function api(path) {
+  const r = await fetch(path);
+  if (r.status === 401) { showLogin(); throw new Error('authentication required'); }
+  if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+  return r.json();
+}
+
+// ---------- auth ----------
+function showLogin() { $('login-overlay').classList.add('show'); $('login-password').focus(); }
+async function doLogin() {
+  const password = $('login-password').value;
+  if (!password) return;
+  const r = await fetch('/api/login', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ password }),
+  });
+  if (r.ok) { location.reload(); return; }
+  const body = await r.json().catch(() => ({}));
+  $('login-error').textContent = body.error || ('login failed (' + r.status + ')');
+}
+$('login-submit').addEventListener('click', doLogin);
+$('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+(async () => {
+  try {
+    const me = await (await fetch('/api/me')).json();
+    if (me.auth_enabled && me.role) {
+      const btn = document.createElement('button');
+      btn.className = 'ghost'; btn.textContent = '⎋ ' + me.role.toUpperCase();
+      btn.title = 'Sign out'; btn.setAttribute('aria-label', 'Sign out');
+      btn.addEventListener('click', async () => { await fetch('/api/logout', {method:'POST'}); location.reload(); });
+      document.querySelector('.mkt-status').appendChild(btn);
+    }
+  } catch (e) { /* auth status is non-critical */ }
+})();
 const fmt = (v, d=2) => v == null ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
 const fmtInt = v => v == null ? '—' : Number(v).toLocaleString('en-US', {maximumFractionDigits:0});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- theme ----------
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem('qb-theme', theme);
+  if (window.tvChart) applyChartTheme();
+}
+applyTheme(localStorage.getItem('qb-theme') || 'dark');
+$('theme-toggle').addEventListener('click', () =>
+  applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'));
 
 // ---------- tabs ----------
 $('tabs').addEventListener('click', e => {
   const tab = e.target.closest('.tab'); if (!tab) return;
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  tab.classList.add('active');
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t === tab)));
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   $('panel-' + tab.dataset.tab).classList.add('active');
+  if (tab.dataset.tab === 'morocco' && !window._maLoaded) loadMorocco();
 });
 
 // ---------- live: state ----------
@@ -212,13 +355,15 @@ let selected = localStorage.getItem('qb-selected') || watchlist[0];
 let chartRange = '1d:5m';
 let lastQuotes = {};
 $('watch-input').value = watchlist.join(', ');
+$('scan-input').value = watchlist.join(', ');
+$('ins-input').value = watchlist.join(', ');
 
 $('watch-apply').addEventListener('click', () => {
   watchlist = $('watch-input').value.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean);
   if (!watchlist.length) return;
   localStorage.setItem('qb-watchlist', watchlist.join(','));
   if (!watchlist.includes(selected)) selectSymbol(watchlist[0]);
-  refreshQuotes(); refreshNews();
+  refreshQuotes(); refreshNews(); refreshHeatmap();
 });
 
 function sparkHTML(values) {
@@ -237,7 +382,6 @@ async function refreshQuotes() {
     const d = await api('/api/quotes?symbols=' + watchlist.join(','));
     if (d.error) throw new Error(d.error);
     feedOk(true);
-    if (d.status) renderStatus(d.status);
     const tbody = $('quotes-table').querySelector('tbody');
     tbody.innerHTML = '';
     for (const q of d.quotes) {
@@ -245,10 +389,10 @@ async function refreshQuotes() {
       const tr = tbody.insertRow();
       tr.className = 'clickable' + (q.symbol === selected ? ' selected' : '');
       tr.addEventListener('click', () => selectSymbol(q.symbol));
-      if (q.error) { tr.innerHTML = `<td>${q.symbol}</td><td colspan="8" class="red">${q.error}</td>`; continue; }
+      if (q.error) { tr.innerHTML = `<td>${esc(q.symbol)}</td><td colspan="8" class="red">${esc(q.error)}</td>`; continue; }
       const up = (q.change ?? 0) >= 0, cls = up ? 'green' : 'red', arrow = up ? '▲' : '▼';
       tr.innerHTML = `
-        <td style="font-weight:700;">${q.symbol}</td>
+        <td style="font-weight:700;">${esc(q.symbol)}</td>
         <td class="amber" style="font-weight:700;">${fmt(q.last)}</td>
         <td class="${cls}">${arrow} ${q.change==null?'—':(q.change>=0?'+':'')+fmt(q.change)}</td>
         <td class="${cls}">${q.change_pct==null?'—':(q.change_pct>=0?'+':'')+fmt(q.change_pct)}%</td>
@@ -261,17 +405,55 @@ async function refreshQuotes() {
   } catch (e) { feedOk(false, e.message); }
 }
 
-function renderStatus(s) {
-  $('mkt-state').textContent = (s.status || '?').toUpperCase();
-  $('mkt-ny').textContent = (s.ny_time || '').slice(11);
-  const dot = $('mkt-dot').querySelector('.dot');
-  dot.className = 'dot ' + ({'open':'open','pre-market':'pre','after-hours':'after'}[s.status] || 'closed');
+async function refreshMarkets() {
+  try {
+    const d = await api('/api/markets');
+    for (const v of d.venues || []) {
+      const el = v.venue === 'us' ? $('mkt-us') : v.venue === 'casablanca' ? $('mkt-ma') : null;
+      if (!el) continue;
+      el.querySelector('b').textContent = (v.status || '?').toUpperCase();
+      const dot = el.querySelector('.dot');
+      dot.className = 'dot ' + ({'open':'open','pre-market':'pre','after-hours':'after','pre-open':'pre','closing-auction':'auction','trading-at-last':'auction'}[v.status] || 'closed');
+    }
+  } catch (e) { /* header status is non-critical */ }
 }
+
 function feedOk(ok, msg) {
   const el = $('feed-state');
   el.style.color = ok ? 'var(--green)' : 'var(--red)';
   el.textContent = ok ? '● FEED' : '● FEED DOWN';
   el.title = msg || '';
+}
+
+// ---------- live: heatmap ----------
+function heatColor(pct) {
+  if (pct == null) return 'var(--muted)';
+  const p = Math.max(-3, Math.min(3, pct)) / 3;   // saturate at ±3%
+  const g = [21, 122, 69], r = [198, 40, 40], base = [90, 100, 110];
+  const c = p >= 0
+    ? base.map((b, i) => Math.round(b + (g[i] - b) * p))
+    : base.map((b, i) => Math.round(b + (r[i] - b) * -p));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+async function refreshHeatmap() {
+  try {
+    const d = await api('/api/heatmap?symbols=' + watchlist.join(','));
+    if (d.error) throw new Error(d.error);
+    const box = $('heatmap'); box.innerHTML = '';
+    const bySector = {};
+    for (const t of d.tiles || []) (bySector[t.sector] ||= []).push(t);
+    for (const [sector, tiles] of Object.entries(bySector)) {
+      for (const t of tiles) {
+        const div = document.createElement('div');
+        div.className = 'tile';
+        div.style.background = heatColor(t.change_pct);
+        div.title = `${t.symbol} · ${sector}`;
+        div.innerHTML = `<b>${esc(t.symbol)}</b><div class="p">${t.change_pct==null?'—':(t.change_pct>=0?'+':'')+fmt(t.change_pct)}%</div>`;
+        box.appendChild(div);
+      }
+    }
+    if (!box.children.length) box.innerHTML = '<div class="note">no heatmap data</div>';
+  } catch (e) { $('heatmap').innerHTML = `<div class="note">${esc(e.message)}</div>`; }
 }
 
 // ---------- live: chart ----------
@@ -304,36 +486,55 @@ $('chart-ranges').addEventListener('click', e => {
 let chartType = localStorage.getItem('qb-charttype') || 'candles';
 let tvChart, candleSeries, areaSeries, volumeSeries, lastBars = [];
 
+function chartPalette() {
+  const light = document.documentElement.dataset.theme === 'light';
+  return light
+    ? { bg: '#ffffff', text: '#5b6b7d', grid: '#e2e8ef', accent: '#b45f06', border: '#cdd6e0', up: '#157a45', dn: '#c62828' }
+    : { bg: '#07090c', text: '#71808f', grid: '#161d26', accent: '#ff9f1a', border: '#232c38', up: '#2fd575', dn: '#ff4d4d' };
+}
+function applyChartTheme() {
+  const p = chartPalette();
+  tvChart.applyOptions({
+    layout: { background: { type: 'solid', color: p.bg }, textColor: p.text },
+    grid: { vertLines: { color: p.grid }, horzLines: { color: p.grid } },
+    crosshair: {
+      vertLine: { color: p.accent, labelBackgroundColor: p.accent },
+      horzLine: { color: p.accent, labelBackgroundColor: p.accent },
+    },
+    rightPriceScale: { borderColor: p.border },
+    timeScale: { borderColor: p.border },
+  });
+  candleSeries.applyOptions({ upColor: p.up, downColor: p.dn, wickUpColor: p.up, wickDownColor: p.dn });
+  areaSeries.applyOptions({ lineColor: p.accent });
+}
+
 function initChart() {
   const LWC = window.LightweightCharts;
+  const p = chartPalette();
   tvChart = LWC.createChart($('chart'), {
     autoSize: true,
     layout: {
-      background: { type: 'solid', color: '#07090c' },
-      textColor: '#71808f',
+      background: { type: 'solid', color: p.bg },
+      textColor: p.text,
       fontFamily: "'Cascadia Code', Consolas, monospace",
       fontSize: 11,
       attributionLogo: false,
     },
-    grid: {
-      vertLines: { color: '#161d26' },
-      horzLines: { color: '#161d26' },
-    },
+    grid: { vertLines: { color: p.grid }, horzLines: { color: p.grid } },
     crosshair: {
       mode: LWC.CrosshairMode.Normal,
-      vertLine: { color: '#ff9f1a', width: 1, style: LWC.LineStyle.Dashed, labelBackgroundColor: '#ff9f1a' },
-      horzLine: { color: '#ff9f1a', width: 1, style: LWC.LineStyle.Dashed, labelBackgroundColor: '#ff9f1a' },
+      vertLine: { color: p.accent, width: 1, style: LWC.LineStyle.Dashed, labelBackgroundColor: p.accent },
+      horzLine: { color: p.accent, width: 1, style: LWC.LineStyle.Dashed, labelBackgroundColor: p.accent },
     },
-    rightPriceScale: { borderColor: '#232c38' },
-    timeScale: { borderColor: '#232c38', timeVisible: true, secondsVisible: false },
+    rightPriceScale: { borderColor: p.border },
+    timeScale: { borderColor: p.border, timeVisible: true, secondsVisible: false },
   });
+  window.tvChart = tvChart;
   candleSeries = tvChart.addSeries(LWC.CandlestickSeries, {
-    upColor: '#2fd575', downColor: '#ff4d4d',
-    wickUpColor: '#2fd575', wickDownColor: '#ff4d4d',
-    borderVisible: false,
+    upColor: p.up, downColor: p.dn, wickUpColor: p.up, wickDownColor: p.dn, borderVisible: false,
   });
   areaSeries = tvChart.addSeries(LWC.AreaSeries, {
-    lineColor: '#ff9f1a', lineWidth: 2,
+    lineColor: p.accent, lineWidth: 2,
     topColor: 'rgba(255,159,26,.30)', bottomColor: 'rgba(255,159,26,0)',
     crosshairMarkerVisible: true,
   });
@@ -386,7 +587,6 @@ async function refreshChart() {
       time: p.ts, value: p.v ?? 0,
       color: (p.c ?? 0) >= (p.o ?? p.c ?? 0) ? 'rgba(47,213,117,.35)' : 'rgba(255,77,77,.35)',
     })));
-    // daily/weekly bars don't need intraday time labels
     tvChart.timeScale().applyOptions({ timeVisible: !['1d','1wk'].includes(interval) });
     tvChart.timeScale().fitContent();
     applyChartType();
@@ -394,7 +594,7 @@ async function refreshChart() {
   } catch (e) {
     lastBars = [];
     candleSeries?.setData([]); areaSeries?.setData([]); volumeSeries?.setData([]);
-    $('chart-legend').innerHTML = `<span class="red">${e.message}</span>`;
+    $('chart-legend').innerHTML = `<span class="red">${esc(e.message)}</span>`;
   }
 }
 
@@ -403,19 +603,19 @@ async function refreshNews() {
   try {
     const d = await api('/api/news?symbols=' + watchlist.join(',') + '&limit=25');
     if (d.error) throw new Error(d.error);
-    $('news-src').innerHTML = `<span class="badge ${d.source}">${d.source}</span>`;
+    $('news-src').innerHTML = `<span class="badge ${esc(d.source)}">${esc(d.source)}</span>`;
     const list = $('news-list');
     list.innerHTML = '';
     if (!d.items.length) list.innerHTML = '<div class="loading">no headlines</div>';
     for (const n of d.items) {
       const div = document.createElement('div'); div.className = 'news-item';
       const time = n.published_at ? String(n.published_at).replace('T',' ').slice(5,16) : '--';
-      const title = n.url ? `<a href="${n.url}" target="_blank" rel="noopener">${n.title}</a>` : n.title;
+      const title = n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title);
       const senti = n.sentiment != null ? ` <span class="${n.sentiment>=0?'green':'red'}">${n.sentiment>=0?'+':''}${Number(n.sentiment).toFixed(2)}</span>` : '';
-      div.innerHTML = `<span class="t">${time}</span><span class="s">${n.symbol||''} ${n.source||''}</span><span>${title}${senti}</span>`;
+      div.innerHTML = `<span class="t">${time}</span><span class="s">${esc(n.symbol||'')} ${esc(n.source||'')}</span><span>${title}${senti}</span>`;
       list.appendChild(div);
     }
-  } catch (e) { $('news-list').innerHTML = `<div class="error-banner">${e.message}</div>`; }
+  } catch (e) { $('news-list').innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
 }
 
 // ---------- live: executions ----------
@@ -423,7 +623,7 @@ async function refreshExecs() {
   try {
     const d = await api('/api/executions?limit=30');
     if (d.error) throw new Error(d.error);
-    $('exec-src').innerHTML = `<span class="badge ${d.source}">${d.source}</span>`;
+    $('exec-src').innerHTML = `<span class="badge ${esc(d.source)}">${esc(d.source)}</span>`;
     const tbody = $('exec-table').querySelector('tbody');
     tbody.innerHTML = '';
     if (!d.orders.length) {
@@ -437,11 +637,11 @@ async function refreshExecs() {
       tr.innerHTML = `
         <td>${String(o.created_at||'').replace('T',' ').slice(0,19)}</td>
         <td>${String(o.id||'—').slice(0,8)}</td>
-        <td style="font-weight:700;">${o.symbol}</td>
-        <td><span class="badge ${sideCls}">${o.side}</span></td>
-        <td>${fmt(o.quantity)}</td><td>${o.order_type||'—'}</td>
+        <td style="font-weight:700;">${esc(o.symbol)}</td>
+        <td><span class="badge ${sideCls}">${esc(o.side)}</span></td>
+        <td>${fmt(o.quantity)}</td><td>${esc(o.order_type||'—')}</td>
         <td>${fmt(o.limit_price)}</td><td>${fmt(o.filled_avg_price)}</td>
-        <td><span class="badge ${(o.status||'').toLowerCase()}">${o.status}</span></td>`;
+        <td><span class="badge ${esc((o.status||'').toLowerCase())}">${esc(o.status)}</span></td>`;
     }
   } catch (e) { $('exec-src').innerHTML = `<span class="badge fail">err</span>`; }
 }
@@ -474,7 +674,7 @@ async function refreshPositions() {
       const tr = tbody.insertRow();
       const upnl = p.unrealized_pnl, rpnl = p.realized_pnl;
       tr.innerHTML = `
-        <td style="font-weight:700;">${p.symbol}</td>
+        <td style="font-weight:700;">${esc(p.symbol)}</td>
         <td class="${p.quantity >= 0 ? 'green' : 'red'}">${fmt(p.quantity, 4)}</td>
         <td>${fmt(p.avg_price)}</td><td class="amber">${fmt(p.last)}</td>
         <td>${fmt(p.market_value)}</td>
@@ -484,14 +684,181 @@ async function refreshPositions() {
   } catch (e) { $('pos-src').innerHTML = `<span class="badge fail">err</span>`; }
 }
 
+// ================== SCANNER ==================
+let scanMode = 'day';
+$('scan-mode').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  scanMode = b.dataset.m;
+  document.querySelectorAll('#scan-mode button').forEach(x => x.classList.toggle('on', x === b));
+});
+function meterHTML(score, dir) {
+  const cls = dir === 'long' ? 'g' : dir === 'short' ? 'r' : '';
+  return `<span class="meter ${cls}" role="img" aria-label="score ${Math.round(score)} of 100"><i style="width:${Math.min(100, score)}%"></i></span> ${Math.round(score)}`;
+}
+async function runScan() {
+  const symbols = $('scan-input').value.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean);
+  if (!symbols.length) return;
+  const btn = $('scan-run'), out = $('scan-out');
+  btn.disabled = true; btn.textContent = 'SCANNING…';
+  out.innerHTML = '<div class="loading">fetching histories and scoring setups…</div>';
+  try {
+    const d = await api(`/api/scanner?symbols=${symbols.join(',')}&mode=${scanMode}`);
+    panels.raw.textContent = JSON.stringify(d, null, 2);
+    out.innerHTML = '';
+    if (d.error) { out.innerHTML = `<div class="error-banner">${esc(d.error)}</div>`; return; }
+    const t = document.createElement('table');
+    t.innerHTML = scanMode === 'day'
+      ? '<thead><tr><th>Ticker</th><th>Direction</th><th>Score</th><th>Entry</th><th>Stop</th><th>Target</th><th>R:R</th><th style="text-align:left;">Leading components</th></tr></thead>'
+      : '<thead><tr><th>Ticker</th><th>Direction</th><th>Score</th><th>ADX</th><th>Entry</th><th>Stop</th><th>Target</th><th>R:R</th><th>Hold</th></tr></thead>';
+    const tb = t.createTBody();
+    for (const s of d.setups) {
+      const r = tb.insertRow();
+      if (scanMode === 'day') {
+        const comps = Object.entries(s.components || {})
+          .filter(([, v]) => Math.abs(v.score) >= 0.2)
+          .map(([k, v]) => `${k} ${v.score>0?'+':''}${v.score}`).join(' · ') || '—';
+        r.innerHTML = `
+          <td style="font-weight:700;">${esc(s.symbol)}</td>
+          <td><span class="badge ${esc(s.direction)}">${esc(s.direction)}</span></td>
+          <td>${meterHTML(s.score, s.direction)}</td>
+          <td>${fmt(s.entry)}</td><td>${fmt(s.stop)}</td><td>${fmt(s.target)}</td>
+          <td>${s.risk_reward ?? '—'}</td>
+          <td style="text-align:left;" class="muted">${esc(comps)}</td>`;
+      } else {
+        r.innerHTML = `
+          <td style="font-weight:700;">${esc(s.symbol)}</td>
+          <td><span class="badge ${esc(s.direction)}">${esc(s.direction)}</span></td>
+          <td>${meterHTML(s.score, s.direction)}</td>
+          <td>${fmt(s.trend_strength, 0)}</td>
+          <td>${fmt(s.entry)}</td><td>${fmt(s.stop)}</td><td>${fmt(s.target)}</td>
+          <td>${s.risk_reward ?? '—'}</td><td class="muted">${esc(s.holding_period || '—')}</td>`;
+      }
+    }
+    const cardEl = document.createElement('div'); cardEl.className = 'card';
+    cardEl.innerHTML = `<h3>${scanMode === 'day' ? 'Day-Trade' : 'Swing'} Scanner <span class="src">actionable setups first · not investment advice</span></h3>`;
+    const wrap = document.createElement('div'); wrap.className = 'scroll-x'; wrap.appendChild(t);
+    cardEl.appendChild(wrap);
+    out.appendChild(cardEl);
+    if (Object.keys(d.errors || {}).length)
+      out.insertAdjacentHTML('beforeend', `<div class="error-banner">failed: ${esc(Object.entries(d.errors).map(([k,v])=>k+': '+v).join(' | '))}</div>`);
+  } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
+  finally { btn.disabled = false; btn.textContent = 'SCAN'; }
+}
+$('scan-run').addEventListener('click', runScan);
+$('scan-input').addEventListener('keydown', e => { if (e.key === 'Enter') runScan(); });
+
+// ================== INSIGHTS ==================
+let insNews = false;
+$('ins-news').addEventListener('click', () => {
+  insNews = !insNews;
+  $('ins-news').classList.toggle('on', insNews);
+  $('ins-news').setAttribute('aria-pressed', String(insNews));
+});
+async function runInsights() {
+  const symbols = $('ins-input').value.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean);
+  if (!symbols.length) return;
+  const btn = $('ins-run'), out = $('ins-out');
+  btn.disabled = true; btn.textContent = 'THINKING…';
+  out.innerHTML = '<div class="loading">generating insights…</div>';
+  try {
+    const d = await api(`/api/insights?symbols=${symbols.join(',')}&news=${insNews}`);
+    panels.raw.textContent = JSON.stringify(d, null, 2);
+    out.innerHTML = '';
+    if (d.error) { out.innerHTML = `<div class="error-banner">${esc(d.error)}</div>`; return; }
+    if (!d.insights.length) { out.innerHTML = '<div class="note">No high-priority insights right now — markets look unremarkable for this basket.</div>'; return; }
+    for (const i of d.insights) {
+      const div = document.createElement('div');
+      div.className = `insight ${esc(i.direction)}`;
+      const plan = i.trade_plan ? `
+        <div class="plan">
+          <span>ENTRY <b>${fmt(i.trade_plan.entry)}</b></span>
+          <span>STOP <b class="red">${fmt(i.trade_plan.stop)}</b></span>
+          <span>TARGET <b class="green">${fmt(i.trade_plan.target)}</b></span>
+          <span>R:R <b>${i.trade_plan.risk_reward ?? '—'}</b></span>
+          <span>HORIZON <b>${esc(i.trade_plan.horizon || '—')}</b></span>
+        </div>` : '';
+      div.innerHTML = `
+        <div class="head">
+          <span class="badge ${esc(i.direction)}">${esc(i.direction)}</span>
+          <span class="badge ${esc(i.risk_level)}">${esc(i.risk_level)} risk</span>
+          <span>${esc(i.headline)}</span>
+          <span style="margin-left:auto;">${meterHTML(i.signal_strength, i.direction)} · conf ${(i.confidence*100).toFixed(0)}%</span>
+        </div>
+        <div class="exp">${esc(i.explanation)}</div>
+        <div class="chips">${(i.supporting||[]).map(s=>`<span class="chip">${esc(s)}</span>`).join('')}</div>
+        ${plan}`;
+      out.appendChild(div);
+    }
+  } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
+  finally { btn.disabled = false; btn.textContent = 'GENERATE'; }
+}
+$('ins-run').addEventListener('click', runInsights);
+$('ins-input').addEventListener('keydown', e => { if (e.key === 'Enter') runInsights(); });
+
+// ================== MOROCCO ==================
+async function loadMorocco() {
+  window._maLoaded = true;
+  const out = $('ma-out');
+  try {
+    const [u, c] = await Promise.all([api('/api/morocco/universe'), api('/api/morocco/calendar')]);
+    out.innerHTML = '';
+
+    const s = u.status || {};
+    const sg = document.createElement('div'); sg.className = 'grid3';
+    sg.append(
+      stat('Exchange', esc(s.exchange)), stat('Session', (s.status||'—').toUpperCase(), s.status==='open'?'green':''),
+      stat('Local Time', esc(s.local_time)), stat('Currency', esc(s.currency)),
+      stat('Listed (catalog)', u.market?.equities), stat('Indices', (u.indices||[]).map(i=>i.symbol).join(', ')),
+    );
+    out.appendChild(card('Bourse de Casablanca', sg));
+
+    const sect = document.createElement('div'); sect.className = 'hm';
+    for (const [name, count] of Object.entries(u.market?.sectors || {})) {
+      const div = document.createElement('div'); div.className = 'tile';
+      div.style.background = 'var(--surface2)'; div.style.color = 'var(--text)';
+      div.innerHTML = `<b>${esc(name)}</b><div class="p muted">${count} listed</div>`;
+      sect.appendChild(div);
+    }
+    out.appendChild(card('Sector Map', sect));
+
+    const t = document.createElement('table');
+    t.innerHTML = '<thead><tr><th>Ticker</th><th style="text-align:left;">Company</th><th style="text-align:left;">Sector</th></tr></thead>';
+    const tb = t.createTBody();
+    for (const e of u.equities || []) {
+      const r = tb.insertRow();
+      r.innerHTML = `<td style="font-weight:700;">${esc(e.symbol)}</td><td style="text-align:left;">${esc(e.name)}</td><td style="text-align:left;" class="muted">${esc(e.sector)}</td>`;
+    }
+    const uniCard = card('Moroccan Equity Universe', document.createElement('div'));
+    const wrap = document.createElement('div'); wrap.className = 'scroll-y scroll-x'; wrap.appendChild(t);
+    uniCard.replaceChild(wrap, uniCard.lastChild);
+    out.appendChild(uniCard);
+
+    const hl = document.createElement('table');
+    hl.innerHTML = '<thead><tr><th>Date</th><th style="text-align:left;">Holiday</th></tr></thead>';
+    const hlb = hl.createTBody();
+    for (const h of c.holidays || []) {
+      const r = hlb.insertRow();
+      r.innerHTML = `<td>${esc(h.date)}</td><td style="text-align:left;">${esc(h.name)}</td>`;
+    }
+    out.appendChild(card('2026 Market Calendar', hl));
+
+    out.insertAdjacentHTML('beforeend',
+      `<div class="note">Live BVC price data requires a Moroccan market data feed (see the Morocco intelligence roadmap in docs/).
+       The catalog, calendar, sector map, and session clock above are live; scanners and insights plug in automatically once a
+       BVC price adapter is configured.</div>`);
+  } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
+}
+
 // ---------- clocks & refresh loops ----------
 setInterval(() => { $('mkt-local').textContent = new Date().toLocaleTimeString(); }, 1000);
-refreshQuotes(); refreshNews(); refreshExecs(); refreshChart(); refreshPositions();
+refreshQuotes(); refreshNews(); refreshExecs(); refreshChart(); refreshPositions(); refreshMarkets(); refreshHeatmap();
 setInterval(refreshQuotes, 12_000);
 setInterval(refreshChart, 30_000);
 setInterval(refreshNews, 90_000);
 setInterval(refreshExecs, 30_000);
 setInterval(refreshPositions, 20_000);
+setInterval(refreshMarkets, 60_000);
+setInterval(refreshHeatmap, 60_000);
 
 // ================== WORKFLOW (single-symbol run) ==================
 function card(title, body) {
@@ -509,6 +876,7 @@ function renderRunPanel() {
   const root = panels.run; root.innerHTML = '';
   const row = document.createElement('div'); row.className = 'input-row';
   const inp = document.createElement('input'); inp.placeholder = 'Symbol (e.g. AAPL, SPY)'; inp.value = 'SPY';
+  inp.setAttribute('aria-label', 'Workflow symbol');
   const btn = document.createElement('button'); btn.textContent = 'RUN PIPELINE';
   const out = document.createElement('div');
   row.append(inp, btn); root.append(row, out);
@@ -518,10 +886,10 @@ function renderRunPanel() {
     out.innerHTML = '<div class="loading">fetching history, computing signal, backtesting…</div>';
     try {
       const d = await api('/api/run/' + sym);
-      if (d.error) { out.innerHTML = `<div class="error-banner">${d.error}</div>`; return; }
+      if (d.error) { out.innerHTML = `<div class="error-banner">${esc(d.error)}</div>`; return; }
       renderRunResult(out, d);
       refreshExecs();
-    } catch (e) { out.innerHTML = `<div class="error-banner">${e.message}</div>`; }
+    } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
     finally { btn.disabled = false; btn.textContent = 'RUN PIPELINE'; }
   };
   btn.addEventListener('click', go);
@@ -576,6 +944,7 @@ function renderUniversePanel() {
   const root = panels.universe; root.innerHTML = '';
   const row = document.createElement('div'); row.className = 'input-row';
   const inp = document.createElement('input'); inp.placeholder = 'Symbols (e.g. SPY, QQQ, IWM)'; inp.value = 'SPY, QQQ, IWM';
+  inp.setAttribute('aria-label', 'Universe symbols');
   const btn = document.createElement('button'); btn.textContent = 'RUN UNIVERSE';
   const out = document.createElement('div');
   row.append(inp, btn); root.append(row, out);
@@ -586,10 +955,10 @@ function renderUniversePanel() {
     out.innerHTML = '<div class="loading">running cross-sectional momentum…</div>';
     try {
       const d = await api('/api/universe?symbols=' + symbols.join(','));
-      if (d.error) { out.innerHTML = `<div class="error-banner">${d.error}</div>`; return; }
+      if (d.error) { out.innerHTML = `<div class="error-banner">${esc(d.error)}</div>`; return; }
       renderUniverseResult(out, d);
       refreshExecs();
-    } catch (e) { out.innerHTML = `<div class="error-banner">${e.message}</div>`; }
+    } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
     finally { btn.disabled = false; btn.textContent = 'RUN UNIVERSE'; }
   };
   btn.addEventListener('click', go);
@@ -617,8 +986,8 @@ function renderUniverseResult(out, d) {
   for (const [sym, p] of Object.entries(d.positions || {})) {
     const r = tb.insertRow();
     r.innerHTML = `
-      <td style="font-weight:700;">${sym}</td>
-      <td><span class="badge ${p.direction}">${p.direction}</span></td>
+      <td style="font-weight:700;">${esc(sym)}</td>
+      <td><span class="badge ${esc(p.direction)}">${esc(p.direction)}</span></td>
       <td>${(p.confidence*100).toFixed(1)}%</td>
       <td>${p.price != null ? '$'+fmt(p.price) : '—'}</td>
       <td>${(p.fraction*100).toFixed(2)}%</td>
@@ -669,7 +1038,7 @@ async function loadSystem() {
     const stb = st.createTBody();
     for (const [name, meta] of Object.entries(data.strategy_catalog || {})) {
       const r = stb.insertRow();
-      r.innerHTML = `<td>${name}</td><td><span class="badge ${meta.status}">${meta.status}</span></td><td style="text-align:left;">${meta.description}</td>`;
+      r.innerHTML = `<td>${esc(name)}</td><td><span class="badge ${esc(meta.status)}">${esc(meta.status)}</span></td><td style="text-align:left;">${esc(meta.description)}</td>`;
     }
     root.appendChild(card('Strategies', st));
 
@@ -678,7 +1047,7 @@ async function loadSystem() {
     const dtb = dt.createTBody();
     for (const [name, desc] of Object.entries(data.data_catalog || {})) {
       const r = dtb.insertRow();
-      r.innerHTML = `<td>${name}</td><td style="text-align:left;">${desc}</td>`;
+      r.innerHTML = `<td>${esc(name)}</td><td style="text-align:left;">${esc(desc)}</td>`;
     }
     root.appendChild(card('Data Sources', dt));
 
@@ -695,7 +1064,7 @@ async function loadSystem() {
     );
     root.appendChild(card('Backtest Engine', bg));
   } catch (e) {
-    panels.system.innerHTML = `<div class="error-banner">${e.message}</div>`;
+    panels.system.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`;
   }
 }
 

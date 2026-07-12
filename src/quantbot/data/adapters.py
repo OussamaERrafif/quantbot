@@ -12,6 +12,26 @@ from ..settings import Settings
 FrameFetcher = Callable[..., Any]
 
 
+def _parse_alpaca_timeframe(timeframe: str) -> Any:
+    """'1Day' / '15Min' / '2Hour' -> alpaca-py TimeFrame."""
+    import re
+
+    from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+
+    match = re.fullmatch(r"(\d*)\s*([A-Za-z]+)", timeframe.strip())
+    amount = int(match.group(1) or 1) if match else 1
+    unit_text = (match.group(2) if match else "day").lower().rstrip("s")
+    units = {
+        "min": TimeFrameUnit.Minute,
+        "minute": TimeFrameUnit.Minute,
+        "hour": TimeFrameUnit.Hour,
+        "day": TimeFrameUnit.Day,
+        "week": TimeFrameUnit.Week,
+        "month": TimeFrameUnit.Month,
+    }
+    return TimeFrame(amount, units.get(unit_text, TimeFrameUnit.Day))
+
+
 @dataclass(slots=True)
 class MarketDataAdapters:
     settings: Settings
@@ -44,22 +64,28 @@ class MarketDataAdapters:
         timeframe: str = "1Day",
         client: Any | None = None,
     ) -> pd.DataFrame:
-        broker = client
-        if broker is None:
-            from alpaca_trade_api import REST
+        # Injected clients (tests) implement get_stock_bars(symbol, timeframe, limit)
+        # without needing the alpaca-py types; the real path builds a typed request.
+        if client is not None:
+            bars = client.get_stock_bars(symbol=symbol, timeframe=timeframe, limit=limit)
+            return pd.DataFrame(getattr(bars, "df", bars)).sort_index()
 
-            if not self.settings.alpaca_api_key or not self.settings.alpaca_api_secret:
-                raise ValueError("Alpaca credentials are required for live history fetches")
+        from alpaca.data.historical import StockHistoricalDataClient
+        from alpaca.data.requests import StockBarsRequest
 
-            broker = REST(
-                self.settings.alpaca_api_key,
-                self.settings.alpaca_api_secret,
-                base_url=self.settings.alpaca_base_url,
-            )
+        if not self.settings.alpaca_api_key or not self.settings.alpaca_api_secret:
+            raise ValueError("Alpaca credentials are required for live history fetches")
 
-        bars = broker.get_bars(symbol, timeframe, limit=limit)
-        frame = getattr(bars, "df", bars)
-        return pd.DataFrame(frame).sort_index()
+        data_client = StockHistoricalDataClient(
+            self.settings.alpaca_api_key, self.settings.alpaca_api_secret
+        )
+        request = StockBarsRequest(
+            symbol_or_symbols=symbol,
+            timeframe=_parse_alpaca_timeframe(timeframe),
+            limit=limit,
+        )
+        bars = data_client.get_stock_bars(request)
+        return pd.DataFrame(bars.df).sort_index()
 
     def parse_marketaux_news(self, payload: dict[str, Any]) -> pd.DataFrame:
         articles = payload.get("data", [])

@@ -107,34 +107,20 @@ class BacktestEngine:
             "cost_drag": total_turnover * costs,
         }
 
-    def walk_forward_returns(
-        self,
-        strategy_returns: pd.Series,
-        n_splits: int = 5,
-        min_fold_size: int = 20,
-        sharpe_threshold: float = 1.5,
-        max_drawdown_threshold: float = 0.15,
+    @staticmethod
+    def _fold_edges(n: int, n_splits: int, min_fold_size: int) -> list[tuple[int, int]]:
+        usable_splits = min(n_splits, n // min_fold_size)
+        if usable_splits < 1:
+            return []
+        edges = np.linspace(0, n, usable_splits + 1, dtype=int)
+        return list(zip(edges[:-1], edges[1:]))
+
+    @staticmethod
+    def _fold_report(
+        folds: list[dict[str, float]],
+        sharpe_threshold: float,
+        max_drawdown_threshold: float,
     ) -> dict[str, Any]:
-        clean = strategy_returns.dropna()
-        usable_splits = min(n_splits, len(clean) // min_fold_size)
-
-        folds: list[dict[str, float]] = []
-        if usable_splits >= 1:
-            edges = np.linspace(0, len(clean), usable_splits + 1, dtype=int)
-            for start, end in zip(edges[:-1], edges[1:]):
-                fold = clean.iloc[start:end]
-                equity = (1.0 + fold).cumprod()
-                drawdown = equity / equity.cummax() - 1.0
-                std = fold.std(ddof=0)
-                sharpe = float(np.sqrt(252.0) * fold.mean() / std) if std > 0 else 0.0
-                folds.append(
-                    {
-                        "total_return": float(equity.iloc[-1] - 1.0),
-                        "max_drawdown": float(drawdown.min()),
-                        "sharpe": sharpe,
-                    }
-                )
-
         if not folds:
             return {
                 "folds": [],
@@ -153,6 +139,33 @@ class BacktestEngine:
             "worst_drawdown": worst_drawdown,
             "passed": passed,
         }
+
+    def walk_forward_returns(
+        self,
+        strategy_returns: pd.Series,
+        n_splits: int = 5,
+        min_fold_size: int = 20,
+        sharpe_threshold: float = 1.5,
+        max_drawdown_threshold: float = 0.15,
+    ) -> dict[str, Any]:
+        clean = strategy_returns.dropna()
+
+        folds: list[dict[str, float]] = []
+        for start, end in self._fold_edges(len(clean), n_splits, min_fold_size):
+            fold = clean.iloc[start:end]
+            equity = (1.0 + fold).cumprod()
+            drawdown = equity / equity.cummax() - 1.0
+            std = fold.std(ddof=0)
+            sharpe = float(np.sqrt(252.0) * fold.mean() / std) if std > 0 else 0.0
+            folds.append(
+                {
+                    "total_return": float(equity.iloc[-1] - 1.0),
+                    "max_drawdown": float(drawdown.min()),
+                    "sharpe": sharpe,
+                }
+            )
+
+        return self._fold_report(folds, sharpe_threshold, max_drawdown_threshold)
 
     def walk_forward(
         self,
@@ -168,37 +181,17 @@ class BacktestEngine:
         # Signals must be causal (rolling lookbacks only), so each sequential
         # out-of-sample fold approximates a fresh deployment window.
         aligned_prices = prices.astype(float).dropna()
-        usable_splits = min(n_splits, len(aligned_prices) // min_fold_size)
 
         folds: list[dict[str, float]] = []
-        if usable_splits >= 1:
-            edges = np.linspace(0, len(aligned_prices), usable_splits + 1, dtype=int)
-            for start, end in zip(edges[:-1], edges[1:]):
-                fold_prices = aligned_prices.iloc[start:end]
-                result = self.run(fold_prices, signals, fee_bps=fee_bps, slippage_bps=slippage_bps)
-                folds.append(
-                    {
-                        "total_return": float(result["total_return"]),
-                        "max_drawdown": float(result["max_drawdown"]),
-                        "sharpe": float(result["sharpe"]),
-                    }
-                )
+        for start, end in self._fold_edges(len(aligned_prices), n_splits, min_fold_size):
+            fold_prices = aligned_prices.iloc[start:end]
+            result = self.run(fold_prices, signals, fee_bps=fee_bps, slippage_bps=slippage_bps)
+            folds.append(
+                {
+                    "total_return": float(result["total_return"]),
+                    "max_drawdown": float(result["max_drawdown"]),
+                    "sharpe": float(result["sharpe"]),
+                }
+            )
 
-        if not folds:
-            return {
-                "folds": [],
-                "mean_sharpe": 0.0,
-                "worst_drawdown": 0.0,
-                "passed": False,
-                "reason": "insufficient history for walk-forward validation",
-            }
-
-        mean_sharpe = float(np.mean([fold["sharpe"] for fold in folds]))
-        worst_drawdown = float(min(fold["max_drawdown"] for fold in folds))
-        passed = mean_sharpe >= sharpe_threshold and worst_drawdown >= -max_drawdown_threshold
-        return {
-            "folds": folds,
-            "mean_sharpe": mean_sharpe,
-            "worst_drawdown": worst_drawdown,
-            "passed": passed,
-        }
+        return self._fold_report(folds, sharpe_threshold, max_drawdown_threshold)

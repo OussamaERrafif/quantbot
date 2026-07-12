@@ -132,28 +132,36 @@ class PaperBroker:
 
 
 class AlpacaBroker:
-    """Routes orders to Alpaca (paper or live URL per ALPACA_BASE_URL)."""
+    """Routes orders to Alpaca via alpaca-py (paper unless configured live)."""
 
     def __init__(self, settings: Settings) -> None:
-        from alpaca_trade_api import REST
+        from alpaca.trading.client import TradingClient
 
         self.settings = settings
-        self.api = REST(settings.alpaca_api_key, settings.alpaca_api_secret, base_url=settings.alpaca_base_url)
+        paper = settings.paper_trading or "paper" in settings.alpaca_base_url
+        self.api = TradingClient(settings.alpaca_api_key, settings.alpaca_api_secret, paper=paper)
 
     def position_quantity(self, symbol: str) -> float:
         try:
-            return float(self.api.get_position(symbol).qty)
+            return float(self.api.get_open_position(symbol).qty)
         except Exception:
             return 0.0
 
     def execute(self, order: OrderIntent, market_price: float) -> Fill:
-        side = "buy" if order.direction is SignalDirection.LONG else "sell"
+        from alpaca.trading.enums import OrderSide, TimeInForce
+        from alpaca.trading.requests import MarketOrderRequest
+
+        side = OrderSide.BUY if order.direction is SignalDirection.LONG else OrderSide.SELL
         submitted = self.api.submit_order(
-            symbol=order.symbol,
-            qty=round(order.quantity, 4),
-            side=side,
-            type="market",
-            time_in_force="day",
+            MarketOrderRequest(
+                symbol=order.symbol,
+                qty=round(order.quantity, 4),
+                side=side,
+                time_in_force=TimeInForce.DAY,
+            )
         )
-        logger.info("alpaca order submitted: %s %s %.4f (id %s)", side, order.symbol, order.quantity, submitted.id)
+        logger.info(
+            "alpaca order submitted: %s %s %.4f (id %s)",
+            side.value, order.symbol, order.quantity, submitted.id,
+        )
         return Fill(order.symbol, order.direction.value, order.quantity, market_price, str(submitted.id), "alpaca")

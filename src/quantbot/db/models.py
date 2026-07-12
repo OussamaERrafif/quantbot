@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, Integer, String, Text
+from sqlalchemy import DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -12,6 +12,8 @@ class Base(DeclarativeBase):
 
 class MarketBarRecord(Base):
     __tablename__ = "market_bars"
+    # one row per (symbol, bar timestamp); reruns update in place
+    __table_args__ = (Index("uq_market_bars_symbol_ts", "symbol", "timestamp", unique=True),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     symbol: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
@@ -25,6 +27,7 @@ class MarketBarRecord(Base):
 
 class SignalRecord(Base):
     __tablename__ = "signals"
+    __table_args__ = (Index("ix_signals_symbol_created", "symbol", "created_at"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     symbol: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
@@ -48,6 +51,7 @@ class PositionRecord(Base):
 
 class OrderRecord(Base):
     __tablename__ = "orders"
+    __table_args__ = (Index("ix_orders_symbol_created", "symbol", "created_at"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     symbol: Mapped[str] = mapped_column(String(32), index=True, nullable=False)

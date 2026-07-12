@@ -61,6 +61,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     trade_parser.set_defaults(command_handler=_trade_command)
 
+    scan_parser = subparsers.add_parser(
+        "scan", help="Scan symbols for day/swing setups and ranked insights"
+    )
+    scan_parser.add_argument("symbols", nargs="+", help="Symbols to scan")
+    scan_parser.add_argument(
+        "--mode", choices=["day", "swing", "insights"], default="insights",
+        help="day = intraday setups, swing = multi-day setups, insights = ranked opportunities (default)",
+    )
+    scan_parser.set_defaults(command_handler=_scan_command)
+
+    backup_parser = subparsers.add_parser("backup", help="Snapshot the database and state file")
+    backup_parser.add_argument("--dest", default="backups", help="Backup directory (default ./backups)")
+    backup_parser.add_argument("--keep", type=int, default=14, help="Snapshots to retain per artifact (default 14)")
+    backup_parser.set_defaults(command_handler=_backup_command)
+
     web_parser = subparsers.add_parser("web", help="Start the live web dashboard")
     web_parser.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     web_parser.add_argument("--port", type=int, default=8000, help="Bind port (default 8000)")
@@ -106,6 +121,27 @@ def _trade_command(app: QuantBotApp, args: argparse.Namespace) -> dict[str, Any]
         return trader.run_cycle()
     trader.run_forever()
     return None
+
+
+def _scan_command(app: QuantBotApp, args: argparse.Namespace) -> dict[str, Any]:
+    from .intelligence.daytrading import day_trade_setup
+    from .intelligence.insights import InsightEngine
+    from .intelligence.swing import swing_setup
+
+    histories = _fetch_universe_histories(app, [s.upper() for s in args.symbols])
+    if args.mode == "insights":
+        return {"mode": "insights", "insights": InsightEngine().scan(histories)}
+
+    build = day_trade_setup if args.mode == "day" else swing_setup
+    setups = [build(symbol, history).to_dict() for symbol, history in histories.items()]
+    setups.sort(key=lambda s: -s["score"])
+    return {"mode": args.mode, "setups": setups}
+
+
+def _backup_command(app: QuantBotApp, args: argparse.Namespace) -> dict[str, Any]:
+    from .db.backup import create_backup
+
+    return create_backup(app.settings, dest=args.dest, keep=args.keep)
 
 
 def _web_command(app: QuantBotApp, args: argparse.Namespace) -> None:
@@ -212,7 +248,11 @@ def _terminal_universe_command(app: QuantBotApp, args: argparse.Namespace) -> st
 
 def main(argv: list[str] | None = None) -> None:
     # Logs go to stderr so JSON output on stdout stays machine-readable
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    from .observability import configure_logging
+    from .settings import get_settings
+
+    _settings = get_settings()
+    configure_logging(json_logs=_settings.log_json, level=_settings.log_level)
     parser = build_parser()
     args = parser.parse_args(argv)
     app = QuantBotApp()
