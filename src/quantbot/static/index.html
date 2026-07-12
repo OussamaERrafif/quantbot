@@ -88,8 +88,9 @@
   .badge.local, .badge.yfinance { background: rgba(88,166,255,.15); color: var(--blue); }
 
   .input-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-  .input-row input { flex: 1; min-width: 180px; padding: 7px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-size: 13px; outline: none; font-family: var(--mono); }
-  .input-row input:focus { border-color: var(--amber); }
+  .input-row input, .input-row select { flex: 1; min-width: 180px; padding: 7px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-size: 13px; outline: none; font-family: var(--mono); }
+  .input-row select { flex: 0 1 auto; min-width: 110px; }
+  .input-row input:focus, .input-row select:focus { border-color: var(--amber); }
   button { padding: 7px 16px; background: var(--amber); color: var(--surface); border: none; border-radius: 3px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: var(--mono); letter-spacing: .04em; }
   button:hover { filter: brightness(1.15); }
   button:disabled { opacity: .5; cursor: not-allowed; }
@@ -247,6 +248,24 @@
         <div class="card">
           <h3>Newswire <span class="src" id="news-src"></span></h3>
           <div class="scroll-y" style="max-height:340px;" id="news-list"><div class="loading">loading headlines…</div></div>
+        </div>
+        <div class="card">
+          <h3>Alerts <span class="src" id="alerts-src"></span></h3>
+          <div class="input-row" style="margin-bottom:8px;">
+            <input id="alert-symbol" placeholder="Symbol" aria-label="Alert symbol" style="flex:0 1 auto;min-width:90px;max-width:110px;" />
+            <select id="alert-kind" aria-label="Alert condition">
+              <option value="price_above">Price ≥</option>
+              <option value="price_below">Price ≤</option>
+              <option value="change_pct_above">Chg% ≥</option>
+              <option value="change_pct_below">Chg% ≤</option>
+            </select>
+            <input id="alert-threshold" placeholder="Threshold" aria-label="Alert threshold" inputmode="decimal" style="flex:0 1 auto;min-width:100px;max-width:130px;" />
+            <button id="alert-add">ADD ALERT</button>
+          </div>
+          <div id="alerts-fired"></div>
+          <div class="scroll-y scroll-x" style="max-height:220px;"><table id="alerts-table"><thead>
+            <tr><th style="text-align:left;">Ticker</th><th style="text-align:left;">Rule</th><th>Status</th><th></th></tr>
+          </thead><tbody></tbody></table></div>
         </div>
       </div>
     </div>
@@ -977,9 +996,78 @@ async function loadMetals() {
   } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
 }
 
+// ================== ALERTS ==================
+const ALERT_KIND_LABEL = {
+  price_above: 'price ≥', price_below: 'price ≤',
+  change_pct_above: 'chg% ≥', change_pct_below: 'chg% ≤',
+};
+
+function renderAlerts(alerts) {
+  const tb = $('alerts-table').tBodies[0]; tb.innerHTML = '';
+  for (const a of alerts) {
+    const r = tb.insertRow();
+    const rule = `${ALERT_KIND_LABEL[a.kind] || a.kind} ${a.threshold}`;
+    const status = a.enabled ? 'armed'
+      : `fired ${a.triggered_at ? esc(a.triggered_at.replace('T', ' ').slice(0, 16)) : ''} @ ${a.triggered_value ?? ''}`;
+    r.innerHTML = `<td style="text-align:left;font-weight:700;">${esc(a.symbol)}</td>
+      <td style="text-align:left;">${esc(rule)}</td>
+      <td class="${a.enabled ? 'green' : 'muted'}">${esc(status)}</td>
+      <td style="white-space:nowrap;">${a.enabled ? '' : `<button class="ghost" data-rearm="${esc(a.id)}">RE-ARM</button>`}
+      <button class="ghost" data-del="${esc(a.id)}">✕</button></td>`;
+  }
+  $('alerts-src').textContent = alerts.length ? `${alerts.filter(a => a.enabled).length} armed / ${alerts.length}` : 'none set';
+}
+
+async function loadAlerts() {
+  try { renderAlerts((await api('/api/alerts')).alerts || []); }
+  catch (e) { $('alerts-src').textContent = e.message; }
+}
+
+function notifyAlert(a) {
+  const text = `${a.symbol} ${ALERT_KIND_LABEL[a.kind] || a.kind} ${a.threshold} — now ${a.triggered_value}`;
+  $('alerts-fired').insertAdjacentHTML('afterbegin',
+    `<div class="note" style="border-left:3px solid var(--accent);">🔔 ${esc(text)}</div>`);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('QuantBot alert', { body: text }); } catch (_) {}
+  }
+}
+
+async function checkAlerts() {
+  try {
+    const r = await api('/api/alerts/check');
+    (r.triggered || []).forEach(notifyAlert);
+    renderAlerts(r.alerts || []);
+  } catch (_) { /* transient; next poll retries */ }
+}
+
+$('alert-add').addEventListener('click', async () => {
+  const symbol = $('alert-symbol').value.trim().toUpperCase();
+  const threshold = parseFloat($('alert-threshold').value);
+  if (!symbol || !isFinite(threshold)) { $('alerts-src').textContent = 'symbol + numeric threshold required'; return; }
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+  try {
+    const r = await fetch('/api/alerts', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ symbol, kind: $('alert-kind').value, threshold }),
+    });
+    if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.detail || r.statusText); }
+    $('alert-symbol').value = ''; $('alert-threshold').value = '';
+    loadAlerts();
+  } catch (e) { $('alerts-src').textContent = e.message; }
+});
+
+$('alerts-table').addEventListener('click', async e => {
+  const del = e.target.dataset?.del, rearm = e.target.dataset?.rearm;
+  try {
+    if (del) await fetch(`/api/alerts/${del}`, { method: 'DELETE' });
+    if (rearm) await fetch(`/api/alerts/${rearm}/rearm`, { method: 'POST' });
+    if (del || rearm) loadAlerts();
+  } catch (_) {}
+});
+
 // ---------- clocks & refresh loops ----------
 setInterval(() => { $('mkt-local').textContent = new Date().toLocaleTimeString(); }, 1000);
-refreshQuotes(); refreshNews(); refreshExecs(); refreshChart(); refreshPositions(); refreshMarkets(); refreshHeatmap();
+refreshQuotes(); refreshNews(); refreshExecs(); refreshChart(); refreshPositions(); refreshMarkets(); refreshHeatmap(); loadAlerts();
 setInterval(refreshQuotes, 12_000);
 setInterval(refreshChart, 30_000);
 setInterval(refreshNews, 90_000);
@@ -987,6 +1075,7 @@ setInterval(refreshExecs, 30_000);
 setInterval(refreshPositions, 20_000);
 setInterval(refreshMarkets, 60_000);
 setInterval(refreshHeatmap, 60_000);
+setInterval(checkAlerts, 20_000);
 
 // ================== WORKFLOW (single-symbol run) ==================
 function card(title, body) {

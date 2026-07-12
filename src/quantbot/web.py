@@ -15,6 +15,8 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from .alerts import KINDS as ALERT_KINDS
+from .alerts import AlertCenter, AlertError
 from .app import QuantBotApp
 from .cache import TTLCache
 from .intelligence.analytics import portfolio_analytics
@@ -64,8 +66,10 @@ def get_live_service(services: WebServices = Depends(get_services)) -> LiveDataS
     return services.live
 
 
-def _required_role(path: str) -> str | None:
+def _required_role(path: str, method: str = "GET") -> str | None:
     if path.startswith("/api/run") or path.startswith("/api/universe"):
+        return "trader"
+    if path.startswith("/api/alerts") and method in ("POST", "DELETE", "PUT", "PATCH"):
         return "trader"
     if path.startswith("/api/"):
         return "viewer"
@@ -152,7 +156,7 @@ def create_app(
             return JSONResponse({"error": "rate limit exceeded, retry shortly"}, status_code=429)
 
         if settings.auth_enabled and path not in PUBLIC_PATHS and not path.startswith("/static"):
-            required = _required_role(path)
+            required = _required_role(path, request.method)
             if required is not None:
                 role = verify_token(auth_secret, request.cookies.get(SESSION_COOKIE, ""))
                 if role is None:
@@ -535,6 +539,48 @@ def create_app(
         except Exception as e:
             logger.error("analytics failed: %s\n%s", e, traceback.format_exc())
             internal_error(f"analytics failed: {e}")
+
+    @app.get("/api/alerts")
+    def api_alerts_list(app_bot: QuantBotApp = Depends(get_bot)):
+        return {"alerts": AlertCenter(app_bot.state_store).list(), "kinds": ALERT_KINDS}
+
+    @app.post("/api/alerts")
+    async def api_alerts_create(request: Request, app_bot: QuantBotApp = Depends(get_bot)):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        try:
+            rule = AlertCenter(app_bot.state_store).create(
+                symbol=body.get("symbol", ""),
+                kind=body.get("kind", ""),
+                threshold=body.get("threshold"),
+                note=body.get("note", ""),
+            )
+        except AlertError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
+        return {"alert": rule}
+
+    @app.delete("/api/alerts/{alert_id}")
+    def api_alerts_delete(alert_id: str, app_bot: QuantBotApp = Depends(get_bot)):
+        if not AlertCenter(app_bot.state_store).delete(alert_id):
+            raise HTTPException(status_code=404, detail="alert not found")
+        return {"deleted": alert_id}
+
+    @app.post("/api/alerts/{alert_id}/rearm")
+    def api_alerts_rearm(alert_id: str, app_bot: QuantBotApp = Depends(get_bot)):
+        rule = AlertCenter(app_bot.state_store).rearm(alert_id)
+        if rule is None:
+            raise HTTPException(status_code=404, detail="alert not found")
+        return {"alert": rule}
+
+    @app.get("/api/alerts/check")
+    def api_alerts_check(request: Request, app_bot: QuantBotApp = Depends(get_bot)):
+        center = AlertCenter(app_bot.state_store)
+        watched = center.symbols()
+        quotes = cached_quotes(request, watched) if watched else []
+        triggered = center.evaluate(quotes)
+        return {"triggered": triggered, "alerts": center.list()}
 
     @app.get("/api/metals")
     def api_metals(app_bot: QuantBotApp = Depends(get_bot)):

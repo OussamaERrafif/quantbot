@@ -93,7 +93,7 @@ Access via `from quantbot.settings import get_settings` (cached with `@lru_cache
 
 ### Web API
 
-`web.py` exposes: `/api/quotes`, `/api/intraday/{symbol}`, `/api/news`, `/api/positions`, `/api/executions`, `/api/run/{symbol}`, `/api/universe`, `/api/describe`, plus intelligence endpoints `/api/scanner` (day|swing), `/api/insights`, `/api/heatmap`, `/api/analytics`, `/api/metals` (gold/silver trend+carry, regime-gated relative value, strategic allocation), `/api/markets`, `/api/morocco/universe|calendar|macro`, and auth/ops endpoints `/api/login|logout|me`, `/healthz`. Apps are built by `create_app(settings, bot, live_service)` (module-level `app` is the default instance). Quotes/bars/news/history responses are served through a TTL cache (`cache.py`, single-flight) — check the `X-Cache` header; every response carries `X-Response-Time-Ms`.
+`web.py` exposes: `/api/quotes`, `/api/intraday/{symbol}`, `/api/news`, `/api/positions`, `/api/executions`, `/api/run/{symbol}`, `/api/universe`, `/api/describe`, plus intelligence endpoints `/api/scanner` (day|swing), `/api/insights`, `/api/heatmap`, `/api/analytics`, `/api/metals` (gold/silver trend+carry, regime-gated relative value, strategic allocation), `/api/markets`, `/api/morocco/universe|calendar|macro`, alert endpoints `/api/alerts` (CRUD + `/check` polling; mutations need trader role), and auth/ops endpoints `/api/login|logout|me`, `/healthz`. Apps are built by `create_app(settings, bot, live_service)` (module-level `app` is the default instance). Quotes/bars/news/history responses are served through a TTL cache (`cache.py`, single-flight) — check the `X-Cache` header; every response carries `X-Response-Time-Ms`.
 
 ### Testing
 
