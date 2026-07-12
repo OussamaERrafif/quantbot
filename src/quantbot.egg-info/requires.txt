@@ -29,7 +29,7 @@ vectorbt>=0.26
 pytest>=8.3
 ruff>=0.6
 mypy>=1.11
-httpx2>=0.28
+httpx>=0.28
 
 [execution]
 ccxt>=4.4

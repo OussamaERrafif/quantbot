@@ -42,7 +42,7 @@ Provides-Extra: dev
 Requires-Dist: pytest>=8.3; extra == "dev"
 Requires-Dist: ruff>=0.6; extra == "dev"
 Requires-Dist: mypy>=1.11; extra == "dev"
-Requires-Dist: httpx2>=0.28; extra == "dev"
+Requires-Dist: httpx>=0.28; extra == "dev"
 Provides-Extra: all
 Requires-Dist: quantbot[backtest,dev,execution,ml]; extra == "all"
 Dynamic: license-file
