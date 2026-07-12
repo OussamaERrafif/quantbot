@@ -26,7 +26,7 @@ scoped to be shippable increments; within a phase, items are ordered by
 | 2.6 | ✅ Structured JSON logging (`QB_LOG_JSON`), `/metrics` in Prometheus text format (requests, durations, cache hit/miss, uptime), optional Sentry via `QB_SENTRY_DSN` + `quantbot[monitoring]` extra, `/healthz`, timing headers | 01 §3 | High | Shipped |
 | 2.7 | ✅ Migrated to `alpaca-py` (broker, executions, historical bars); deprecated `alpaca-trade-api` removed (also fixes the msgpack install failure on Py3.11). Remaining: dependency lockfile + pip-audit in CI | 01-S7,S8 | Medium | Shipped (SDK) |
 | 2.8 | ✅ `quantbot backup` (SQLite online backup + state file, `--keep` retention) + docs/07-ops-runbook.md (restore steps, pg_dump guidance, monitoring alerts, deploy checklist). Remaining: wire cron/object-storage per deployment | 03-D8 | High (ops) | Shipped (tooling) |
-| 2.9 | Depends injection + proper HTTP error codes for data endpoints (✅ `create_app()` factory; auth/rate-limit errors use real status codes) | 03-R5 | Medium | Low |
+| 2.9 | ✅ FastAPI dependency injection via `app.state` + `Depends()` accessors; default web app no longer exposes module-level `bot`/`live` singletons; data endpoints validate malformed requests with 400 and raise 5xx failures instead of returning `200 {"error": ...}` | 03-R5 | Medium | Shipped |
 
 ## Phase 3 — Moroccan Market Launch (≈ 4–8 weeks, gated on data deal)
 
@@ -37,9 +37,9 @@ scoped to be shippable increments; within a phase, items are ordered by
 | 3.3 | Moroccan scanners with liquidity gate; movers; liquidity badges | 05 P3 | Critical |
 | 3.4 | MASI/MSI20 charts, breadth, relative strength | 05 | High |
 | 3.5 | Corporate actions + dividend tracker; event-aware insights | 05, 04 | High |
-| 3.6 | French financial sentiment lexicon + Moroccan news sources | 05 | High |
-| 3.7 | Ramadan session calendar support; MAD formatting; French UI strings | 05, 02 | High |
-| 3.8 | Bank Al-Maghrib macro calendar & indicators | 05 | Medium |
+| 3.6 | ✅ French financial lexicon in `sentiment.py` (auto language detection, accent-aware tokenizer) + `MoroccanNewsProvider` RSS ingestion (Boursenews/Médias24/LeBoursier via `QB_MOROCCO_NEWS_FEEDS`) with BVC ticker tagging, merged into `/api/news` for Moroccan symbols. Remaining: Arabic sentiment (Phase 5) | 05 | High |
+| 3.7 | ✅ Ramadan 2026 BVC shortened-session window exposed via `/api/morocco/calendar`; MAD-aware dashboard formatting for Moroccan tickers; first bilingual French/English Morocco tab labels. Remaining: broader French UI strings across non-Morocco tabs | 05, 02 | High |
+| 3.8 | ✅ BAM macro module (`markets/macro.py`): expected 2026 Council meeting calendar, policy-rate history + easing/tightening regime tag, seeded BAM/HCP indicators with `as_of`/`source`; `/api/morocco/macro` endpoint + macro card on the Morocco tab. Remaining: live BAM/HCP open-data fetch to replace the seed | 05 | Medium |
 
 ## Phase 4 — Trader Experience & Analytics Depth (≈ 4–6 weeks)
 

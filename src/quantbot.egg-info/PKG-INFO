@@ -5,7 +5,7 @@ Summary: A quantitative trading system foundation
 Requires-Python: >=3.11
 Description-Content-Type: text/markdown
 License-File: LICENSE
-Requires-Dist: alpaca-trade-api>=3.2.0
+Requires-Dist: alpaca-py>=0.21
 Requires-Dist: fastapi>=0.111
 Requires-Dist: jinja2>=3.1
 Requires-Dist: numpy>=1.26
@@ -21,6 +21,7 @@ Requires-Dist: sqlalchemy>=2.0
 Requires-Dist: statsmodels>=0.14
 Requires-Dist: uvicorn>=0.30
 Requires-Dist: vaderSentiment>=3.3
+Requires-Dist: alembic>=1.13
 Requires-Dist: yfinance>=0.2
 Provides-Extra: backtest
 Requires-Dist: backtrader>=1.9; extra == "backtest"
@@ -35,10 +36,13 @@ Requires-Dist: hmmlearn>=0.3; extra == "ml"
 Provides-Extra: execution
 Requires-Dist: ccxt>=4.4; extra == "execution"
 Requires-Dist: psycopg[binary]>=3.2; extra == "execution"
+Provides-Extra: monitoring
+Requires-Dist: sentry-sdk>=2.0; extra == "monitoring"
 Provides-Extra: dev
 Requires-Dist: pytest>=8.3; extra == "dev"
 Requires-Dist: ruff>=0.6; extra == "dev"
 Requires-Dist: mypy>=1.11; extra == "dev"
+Requires-Dist: httpx2>=0.28; extra == "dev"
 Provides-Extra: all
 Requires-Dist: quantbot[backtest,dev,execution,ml]; extra == "all"
 Dynamic: license-file

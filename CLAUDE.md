@@ -50,19 +50,19 @@ The central **`QuantBotApp`** (`src/quantbot/app.py`) is an IoC container that w
 | Layer | Location | Responsibility |
 |---|---|---|
 | Data | `data/adapters.py`, `data/pipeline.py`, `data/providers.py` | Fetch OHLCV bars from yfinance/Alpaca/Marketaux/FRED; `MarketDataProvider` protocol + venue registry (yfinance implements it for US; BVC provider is the Morocco roadmap slot) |
-| Signals | `strategies/signals.py` | Compute `(SignalDirection, confidence)` — cross-sectional momentum (core), vol-normalized TSMOM, mean-reversion (ADF gate), pairs/cointegration, vol-regime filter, ensemble |
+| Signals | `strategies/signals.py`, `strategies/regime.py`, `strategies/allocation.py` | Compute `(SignalDirection, confidence)` — cross-sectional momentum + vol-normalized TSMOM + carry-basis proxy (core), mean-reversion (ADF gate, overlay), regime-gated gold/silver relative value, stochastic (confirmation-only), trend-dominant ensemble; `RegimeFilter` gate from FRED macro stress flags + realized-vol state; `strategic_weights` gold/silver/cash allocation sleeve with drawdown overlay (docs/08) |
 | Risk | `risk/engine.py` | Volatility-targeted sizing (`TARGET_ANNUAL_VOL`); kill switches on drawdown, daily loss, leverage; regime scalar (high vol → cut risk). Limits configurable via settings |
 | Portfolio | `portfolio/allocator.py` | Convert signal + constraints → order quantity |
 | Backtest | `backtest/engine.py` | Vectorized equity curve with fee/slippage costs, Sharpe, max drawdown, walk-forward validation (research mode, not production sim) |
 | Execution | `execution/router.py` | Build `OrderIntent`, route to Alpaca paper/live |
 | Persistence | `db/repository.py`, `db/migrations/` | SQLAlchemy 2.0 ORM → SQLite (default, WAL mode) or PostgreSQL; Alembic migrations run at web startup via `repository.migrate()` (legacy DBs auto-stamped); market bars upsert on `(symbol, timestamp)`; `list_signals(symbol, since, limit)` returns recent-first windows |
 | State | `state/store.py` | Redis KV store with in-memory fallback for portfolio state |
-| Live data | `live.py` | `LiveDataService`: real quotes/intraday (yfinance), news (Marketaux → yfinance fallback, plus X cashtag posts when `X_BEARER_TOKEN` set), executions (Alpaca → local DB fallback) |
-| Sentiment | `sentiment.py` | VADER + financial lexicon headline scoring; per-symbol aggregation; bounded confidence tilt for the trader |
+| Live data | `live.py` | `LiveDataService`: real quotes/intraday (yfinance), news (Marketaux → yfinance fallback, plus X cashtag posts when `X_BEARER_TOKEN` set, plus Moroccan press RSS via `MoroccanNewsProvider` when BVC symbols requested), executions (Alpaca → local DB fallback) |
+| Sentiment | `sentiment.py` | VADER + financial lexicon headline scoring; French financial lexicon with heuristic language detection for Moroccan press headlines; per-symbol aggregation; bounded confidence tilt for the trader |
 | Live trading | `trader.py`, `execution/paper.py` | `LiveTrader` loop (ensemble + stochastic + sentiment → risk-sized orders); `PaperBroker` instant fills with position/PnL accounting, `AlpacaBroker` when keys set |
-| Live UIs | `terminal_live.py`, `web.py` + `static/index.html` | Bloomberg-style rich TUI and FastAPI dashboard (light/dark themes, Scanner/Insights/Morocco tabs), both fed by `LiveDataService` |
-| Markets | `markets/base.py`, `markets/casablanca.py` | Venue-aware clocks (US + Bourse de Casablanca), BVC holiday calendar, curated Moroccan instrument catalog with sectors |
-| Intelligence | `intelligence/` | Day-trading suite (gap/breakout/volume-surge/momentum/reversal + ATR trade plans), swing scanner (EMA trend + ADX + support/resistance), `InsightEngine` (ranked explainable opportunities), portfolio analytics |
+| Live UIs | `terminal_live.py`, `web.py` + `static/index.html` | Bloomberg-style rich TUI and FastAPI dashboard (light/dark themes, Scanner/Insights/Morocco/Metals tabs), both fed by `LiveDataService` |
+| Markets | `markets/base.py`, `markets/casablanca.py`, `markets/macro.py` | Venue-aware clocks (US + Bourse de Casablanca), BVC holiday calendar, curated Moroccan instrument catalog with sectors, BAM policy-rate calendar/regime + seeded macro indicators |
+| Intelligence | `intelligence/` | Day-trading suite (gap/breakout/volume-surge/momentum/reversal + ATR trade plans; liquidity gate blocks thin names, shock gate blocks fading unresolved volatility, session-flatten guidance), swing scanner (EMA trend + ADX + support/resistance), `InsightEngine` (ranked explainable opportunities), portfolio analytics |
 
 Portfolio state (cash, peak equity) persists to Redis when available, else to `quantbot_state.json` (only when wired via `QuantBotApp`; bare `QuantBotStateStore()` stays in-memory for tests).
 
@@ -93,7 +93,7 @@ Access via `from quantbot.settings import get_settings` (cached with `@lru_cache
 
 ### Web API
 
-`web.py` exposes: `/api/quotes`, `/api/intraday/{symbol}`, `/api/news`, `/api/positions`, `/api/executions`, `/api/run/{symbol}`, `/api/universe`, `/api/describe`, plus intelligence endpoints `/api/scanner` (day|swing), `/api/insights`, `/api/heatmap`, `/api/analytics`, `/api/markets`, `/api/morocco/universe|calendar`, and auth/ops endpoints `/api/login|logout|me`, `/healthz`. Apps are built by `create_app(settings, bot, live_service)` (module-level `app` is the default instance). Quotes/bars/news/history responses are served through a TTL cache (`cache.py`, single-flight) — check the `X-Cache` header; every response carries `X-Response-Time-Ms`.
+`web.py` exposes: `/api/quotes`, `/api/intraday/{symbol}`, `/api/news`, `/api/positions`, `/api/executions`, `/api/run/{symbol}`, `/api/universe`, `/api/describe`, plus intelligence endpoints `/api/scanner` (day|swing), `/api/insights`, `/api/heatmap`, `/api/analytics`, `/api/metals` (gold/silver trend+carry, regime-gated relative value, strategic allocation), `/api/markets`, `/api/morocco/universe|calendar|macro`, and auth/ops endpoints `/api/login|logout|me`, `/healthz`. Apps are built by `create_app(settings, bot, live_service)` (module-level `app` is the default instance). Quotes/bars/news/history responses are served through a TTL cache (`cache.py`, single-flight) — check the `X-Cache` header; every response carries `X-Response-Time-Ms`.
 
 ### Testing
 

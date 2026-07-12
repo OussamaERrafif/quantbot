@@ -4,9 +4,9 @@ import pytest
 
 fastapi_testclient = pytest.importorskip("fastapi.testclient")
 
-from quantbot import web  # noqa: E402
-
-client = fastapi_testclient.TestClient(web.app)
+from quantbot.app import QuantBotApp  # noqa: E402
+from quantbot.settings import Settings  # noqa: E402
+from quantbot.web import create_app  # noqa: E402
 
 
 class FakePipeline:
@@ -27,30 +27,73 @@ class FakePipeline:
         )
 
 
-@pytest.fixture(autouse=True)
-def fake_pipeline(monkeypatch):
-    monkeypatch.setattr(web.bot, "data_pipeline", FakePipeline())
+@pytest.fixture()
+def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/web-api.db")
+    monkeypatch.setenv("REDIS_URL", "")
+    settings = Settings()
+    bot = QuantBotApp(settings)
+    bot.data_pipeline = FakePipeline()
+    app = create_app(settings=settings, bot=bot)
+    with fastapi_testclient.TestClient(app) as test_client:
+        yield test_client
 
 
-def test_api_markets_lists_both_venues():
+def test_api_markets_lists_both_venues(client):
     payload = client.get("/api/markets").json()
     venues = {v["venue"] for v in payload["venues"]}
     assert venues == {"us", "casablanca"}
 
 
-def test_api_morocco_universe():
+def test_api_morocco_universe(client):
     payload = client.get("/api/morocco/universe").json()
     assert payload["market"]["currency"] == "MAD"
     assert any(e["symbol"] == "ATW" for e in payload["equities"])
     assert payload["status"]["venue"] == "casablanca"
 
 
-def test_api_morocco_calendar():
+def test_api_morocco_calendar(client):
     payload = client.get("/api/morocco/calendar?year=2026").json()
     assert any(h["name"] == "Throne Day" for h in payload["holidays"])
+    assert payload["sessions"][0]["name"] == "ramadan"
 
 
-def test_api_scanner_day_and_swing():
+def test_api_metals(client):
+    payload = client.get("/api/metals").json()
+    assert set(payload["metals"]) == {"gold", "silver"}
+    gold = payload["metals"]["gold"]
+    assert gold["spot"] == "GLD" and gold["future"] == "GC=F"
+    assert gold["tsmom"]["direction"] in {"long", "short", "flat"}
+    assert "carry" in gold
+    allocation = payload["allocation"]
+    assert abs(allocation["gold"] + allocation["silver"] + allocation["cash"] - 1.0) < 1e-6
+    assert payload["regime"]["label"] == "permissive"  # no FRED key in tests
+    assert payload["relative_value"] is not None
+
+
+def test_dashboard_metals_assets(client):
+    html = client.get("/").text
+    assert 'data-tab="metals"' in html
+    assert "Gold–Silver Relative Value" in html
+
+
+def test_api_morocco_macro(client):
+    payload = client.get("/api/morocco/macro").json()
+    assert payload["policy_rate"]["value"] == 2.25
+    assert payload["regime"] in {"easing", "tightening", "on-hold"}
+    assert len(payload["meetings"]) == 4
+    assert "upcoming_events" in payload and "note" in payload
+
+
+def test_dashboard_morocco_localization_assets(client):
+    html = client.get("/").text
+    assert "Morocco / Maroc" in html
+    assert "fmtMAD" in html
+    assert "Séances spéciales / Special Sessions" in html
+    assert "Macro — Bank Al-Maghrib / HCP" in html
+
+
+def test_api_scanner_day_and_swing(client):
     for mode in ("day", "swing"):
         payload = client.get(f"/api/scanner?symbols=AAA,BBB&mode={mode}").json()
         assert payload["mode"] == mode
@@ -60,8 +103,18 @@ def test_api_scanner_day_and_swing():
         assert scores == sorted(scores, reverse=True)
 
 
-def test_api_insights():
+def test_api_insights(client):
     payload = client.get("/api/insights?symbols=AAA,BBB").json()
     assert "insights" in payload
     for insight in payload["insights"]:
         assert {"symbol", "kind", "signal_strength", "confidence", "risk_level", "priority"} <= set(insight)
+
+
+def test_data_endpoint_validation_uses_http_status(client):
+    response = client.get("/api/scanner?symbols=&mode=day")
+    assert response.status_code == 400
+    assert "at least one symbol" in response.json()["detail"]
+
+    response = client.get("/api/scanner?symbols=SPY&mode=weekly")
+    assert response.status_code == 400
+    assert "mode must be" in response.json()["detail"]

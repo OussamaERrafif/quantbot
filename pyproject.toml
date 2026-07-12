@@ -34,7 +34,7 @@ backtest = ["backtrader>=1.9", "quantstats>=0.0.64", "vectorbt>=0.26"]
 ml = ["optuna>=3.6", "transformers>=4.43", "torch>=2.3", "xgboost>=2.1", "hmmlearn>=0.3"]
 execution = ["ccxt>=4.4", "psycopg[binary]>=3.2"]
 monitoring = ["sentry-sdk>=2.0"]
-dev = ["pytest>=8.3", "ruff>=0.6", "mypy>=1.11"]
+dev = ["pytest>=8.3", "ruff>=0.6", "mypy>=1.11", "httpx2>=0.28"]
 all = ["quantbot[backtest,ml,execution,dev]"]
 
 [project.scripts]

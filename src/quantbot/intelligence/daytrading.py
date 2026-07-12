@@ -3,6 +3,11 @@
 Each component scores a daily OHLCV history in [-1, 1] (sign = direction,
 magnitude = strength). `day_trade_setup` aggregates them into a 0-100 trade
 score with an ATR-based trade plan (entry / stop / target / risk-reward).
+
+Gates (docs/08 N4/N5): a liquidity gate blocks setups on thin names; a shock
+gate blocks the reversal (fade) component while a volatility shock is
+unresolved — breakouts may trade *with* a shock, fades may not — and every
+directional plan carries session-flatten guidance.
 """
 
 from __future__ import annotations
@@ -36,9 +41,10 @@ class TradeSetup:
     stop: float | None = None
     target: float | None = None
     risk_reward: float | None = None
+    gates: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "symbol": self.symbol,
             "direction": self.direction.value,
             "score": round(self.score, 1),
@@ -49,7 +55,12 @@ class TradeSetup:
             "components": {
                 c.name: {"score": round(c.score, 3), **c.detail} for c in self.components
             },
+            "gates": self.gates,
         }
+        if self.direction is not SignalDirection.FLAT:
+            # Intraday setups do not carry overnight risk (docs/08 N4)
+            payload["flatten_by"] = "session close"
+        return payload
 
 
 def _ohlcv(history: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.Series]:
@@ -176,6 +187,72 @@ def reversal_component(history: pd.DataFrame) -> Component:
     return Component("reversal", 0.0, {"rsi": round(rsi, 1)})
 
 
+def liquidity_gate(
+    history: pd.DataFrame,
+    window: int = 20,
+    thin_dollar_volume: float = 250_000.0,
+    medium_dollar_volume: float = 2_000_000.0,
+    max_zero_volume_share: float = 0.20,
+) -> dict[str, Any]:
+    """Classify tradability from rolling average dollar volume (docs/08 N4).
+
+    A scanner that ignores liquidity produces untradeable plans (docs/05 makes
+    the same point for BVC names). `passed=False` blocks the setup. A history
+    without volume data is unknown, not thin — the gate stays open.
+    """
+    if "Volume" not in history:
+        return {"state": "unknown", "passed": True, "adv_dollar": None, "zero_volume_share": None}
+    _, _, _, close, volume = _ohlcv(history)
+    window = max(2, min(window, len(close)))
+    dollar = (close * volume).tail(window)
+    adv = float(dollar.mean()) if len(dollar) else 0.0
+    zero_share = float((volume.tail(window) <= 0).mean()) if len(volume) else 1.0
+
+    if adv < thin_dollar_volume or zero_share > max_zero_volume_share:
+        state = "thin"
+    elif adv < medium_dollar_volume:
+        state = "medium"
+    else:
+        state = "liquid"
+    return {
+        "state": state,
+        "passed": state != "thin",
+        "adv_dollar": round(adv, 0),
+        "zero_volume_share": round(zero_share, 3),
+    }
+
+
+def shock_gate(history: pd.DataFrame, window: int = 20) -> dict[str, Any]:
+    """Detect a recent volatility shock and whether it has resolved (docs/08 N5).
+
+    Shock: a bar in the last 3 sessions with |return| > 3 sigma or range >
+    2.5x the median range. Resolved: the latest bar's range is back at or
+    under 1.25x the median. Fades are allowed only when there is no shock or
+    the shock has resolved; breakouts may trade with the shock.
+    """
+    _, high, low, close, _ = _ohlcv(history)
+    if len(close) < max(window, 5):
+        return {"shock": False, "resolved": True}
+
+    returns = close.pct_change()
+    sigma = float(returns.tail(window).std(ddof=0))
+    ranges = ((high - low) / close.replace(0.0, np.nan)).dropna()
+    median_range = float(ranges.tail(window).median())
+    if sigma <= 0.0 or median_range <= 0.0 or not np.isfinite(median_range):
+        return {"shock": False, "resolved": True}
+
+    recent_returns = returns.tail(3).abs()
+    recent_ranges = ranges.tail(3)
+    shock = bool((recent_returns > 3.0 * sigma).any() or (recent_ranges > 2.5 * median_range).any())
+    last_range = float(ranges.iloc[-1])
+    resolved = last_range <= 1.25 * median_range
+    return {
+        "shock": shock,
+        "resolved": resolved,
+        "last_range_x_median": round(last_range / median_range, 2),
+    }
+
+
 WEIGHTS: dict[str, float] = {
     "breakout": 0.30,
     "momentum": 0.25,
@@ -194,6 +271,18 @@ def day_trade_setup(symbol: str, history: pd.DataFrame, atr_stop: float = 1.5, a
         momentum_component(history),
         reversal_component(history),
     ]
+
+    liquidity = liquidity_gate(history)
+    shock = shock_gate(history)
+    gates: dict[str, Any] = {"liquidity": liquidity, "shock": shock}
+
+    # N5: never fade an unresolved shock — zero the reversal contribution
+    if shock["shock"] and not shock["resolved"]:
+        for component in components:
+            if component.name == "reversal" and component.score != 0.0:
+                component.score = 0.0
+                component.detail["gated"] = "unresolved volatility shock"
+
     raw = sum(WEIGHTS[c.name] * c.score for c in components)
     direction = (
         SignalDirection.LONG if raw > 0.05
@@ -202,7 +291,12 @@ def day_trade_setup(symbol: str, history: pd.DataFrame, atr_stop: float = 1.5, a
     )
     score = min(100.0, abs(raw) * 100.0 / 0.6)  # 0.6 weighted agreement ~= max score
 
-    setup = TradeSetup(symbol=symbol, direction=direction, score=score, components=components)
+    # N4: thin names produce untradeable plans — surface the score, block the trade
+    if not liquidity["passed"]:
+        direction = SignalDirection.FLAT
+        gates["blocked_by"] = "liquidity"
+
+    setup = TradeSetup(symbol=symbol, direction=direction, score=score, components=components, gates=gates)
     if direction is SignalDirection.FLAT:
         return setup
 

@@ -172,7 +172,8 @@
   <button class="tab" role="tab" aria-selected="true" data-tab="live">Live Market</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="scanner">Scanner</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="insights">Insights</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="morocco">Morocco</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="morocco">Morocco / Maroc</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="metals">Metals</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="run">Workflow</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="universe">Universe</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="system">System</button>
@@ -282,6 +283,11 @@
     <div id="ma-out"><div class="loading">loading Casablanca market data…</div></div>
   </div>
 
+  <!-- ============ METALS ============ -->
+  <div class="panel" id="panel-metals" role="tabpanel">
+    <div id="mt-out"><div class="loading">loading precious-metals sleeve…</div></div>
+  </div>
+
   <!-- ============ OTHER PANELS ============ -->
   <div class="panel" id="panel-run" role="tabpanel"></div>
   <div class="panel" id="panel-universe" role="tabpanel"></div>
@@ -295,7 +301,10 @@ const panels = { run: $('panel-run'), universe: $('panel-universe'), system: $('
 async function api(path) {
   const r = await fetch(path);
   if (r.status === 401) { showLogin(); throw new Error('authentication required'); }
-  if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}));
+    throw new Error(body.detail || body.error || (r.status + ' ' + r.statusText));
+  }
   return r.json();
 }
 
@@ -328,6 +337,11 @@ $('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') do
 })();
 const fmt = (v, d=2) => v == null ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
 const fmtInt = v => v == null ? '—' : Number(v).toLocaleString('en-US', {maximumFractionDigits:0});
+const fmtMAD = (v, d=2) => v == null ? '—' : Number(v).toLocaleString('fr-FR', {minimumFractionDigits:d, maximumFractionDigits:d}).replace(/\u202f|\u00a0/g, ' ') + ' MAD';
+const fmtMoney = (v, currency='USD', d=2) => {
+  if (v == null) return '—';
+  return currency === 'MAD' ? fmtMAD(v, d) : '$' + fmt(v, d);
+};
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 // ---------- theme ----------
@@ -347,6 +361,7 @@ $('tabs').addEventListener('click', e => {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   $('panel-' + tab.dataset.tab).classList.add('active');
   if (tab.dataset.tab === 'morocco' && !window._maLoaded) loadMorocco();
+  if (tab.dataset.tab === 'metals' && !window._mtLoaded) loadMetals();
 });
 
 // ---------- live: state ----------
@@ -354,6 +369,18 @@ let watchlist = (localStorage.getItem('qb-watchlist') || 'SPY,QQQ,AAPL,MSFT,NVDA
 let selected = localStorage.getItem('qb-selected') || watchlist[0];
 let chartRange = '1d:5m';
 let lastQuotes = {};
+let moroccanSymbols = new Set();
+let moroccoUniversePromise = null;
+const currencyForSymbol = sym => moroccanSymbols.has(String(sym || '').toUpperCase()) ? 'MAD' : 'USD';
+const fmtSymbolMoney = (sym, v, d=2) => fmtMoney(v, currencyForSymbol(sym), d);
+function getMoroccoUniverse() {
+  moroccoUniversePromise ||= api('/api/morocco/universe').then(u => {
+    moroccanSymbols = new Set((u.equities || []).map(e => String(e.symbol || '').toUpperCase()));
+    return u;
+  });
+  return moroccoUniversePromise;
+}
+getMoroccoUniverse().catch(() => {});
 $('watch-input').value = watchlist.join(', ');
 $('scan-input').value = watchlist.join(', ');
 $('ins-input').value = watchlist.join(', ');
@@ -393,10 +420,10 @@ async function refreshQuotes() {
       const up = (q.change ?? 0) >= 0, cls = up ? 'green' : 'red', arrow = up ? '▲' : '▼';
       tr.innerHTML = `
         <td style="font-weight:700;">${esc(q.symbol)}</td>
-        <td class="amber" style="font-weight:700;">${fmt(q.last)}</td>
-        <td class="${cls}">${arrow} ${q.change==null?'—':(q.change>=0?'+':'')+fmt(q.change)}</td>
+        <td class="amber" style="font-weight:700;">${fmtSymbolMoney(q.symbol, q.last)}</td>
+        <td class="${cls}">${arrow} ${q.change==null?'—':(q.change>=0?'+':'')+fmtSymbolMoney(q.symbol, q.change)}</td>
         <td class="${cls}">${q.change_pct==null?'—':(q.change_pct>=0?'+':'')+fmt(q.change_pct)}%</td>
-        <td>${fmt(q.open)}</td><td>${fmt(q.high)}</td><td>${fmt(q.low)}</td>
+        <td>${fmtSymbolMoney(q.symbol, q.open)}</td><td>${fmtSymbolMoney(q.symbol, q.high)}</td><td>${fmtSymbolMoney(q.symbol, q.low)}</td>
         <td>${fmtInt(q.volume)}</td>
         <td style="text-align:left;">${sparkHTML(q.spark)}</td>`;
     }
@@ -470,9 +497,9 @@ function updateChartHead() {
   const q = lastQuotes[selected];
   $('chart-sym').textContent = selected;
   if (!q || q.error) { $('chart-px').textContent = ''; $('chart-chg').textContent = ''; return; }
-  $('chart-px').textContent = fmt(q.last);
+  $('chart-px').textContent = fmtSymbolMoney(selected, q.last);
   const up = (q.change ?? 0) >= 0;
-  $('chart-chg').textContent = `${up?'▲':'▼'} ${q.change>=0?'+':''}${fmt(q.change)} (${q.change_pct>=0?'+':''}${fmt(q.change_pct)}%)`;
+  $('chart-chg').textContent = `${up?'▲':'▼'} ${q.change>=0?'+':''}${fmtSymbolMoney(selected, q.change)} (${q.change_pct>=0?'+':''}${fmt(q.change_pct)}%)`;
   $('chart-chg').className = 'chg ' + (up ? 'green' : 'red');
 }
 $('chart-ranges').addEventListener('click', e => {
@@ -557,8 +584,8 @@ function renderLegend(bar) {
   const o = last.open ?? last.o, h = last.high ?? last.h, l = last.low ?? last.l, c = last.close ?? last.value ?? last.c;
   const cls = (c ?? 0) >= (o ?? c ?? 0) ? 'green' : 'red';
   $('chart-legend').innerHTML =
-    `O <span class="${cls}">${fmt(o)}</span>  H <span class="${cls}">${fmt(h)}</span>  ` +
-    `L <span class="${cls}">${fmt(l)}</span>  C <span class="${cls}">${fmt(c)}</span>`;
+    `O <span class="${cls}">${fmtSymbolMoney(selected, o)}</span>  H <span class="${cls}">${fmtSymbolMoney(selected, h)}</span>  ` +
+    `L <span class="${cls}">${fmtSymbolMoney(selected, l)}</span>  C <span class="${cls}">${fmtSymbolMoney(selected, c)}</span>`;
 }
 
 function applyChartType() {
@@ -640,7 +667,7 @@ async function refreshExecs() {
         <td style="font-weight:700;">${esc(o.symbol)}</td>
         <td><span class="badge ${sideCls}">${esc(o.side)}</span></td>
         <td>${fmt(o.quantity)}</td><td>${esc(o.order_type||'—')}</td>
-        <td>${fmt(o.limit_price)}</td><td>${fmt(o.filled_avg_price)}</td>
+        <td>${fmtSymbolMoney(o.symbol, o.limit_price)}</td><td>${fmtSymbolMoney(o.symbol, o.filled_avg_price)}</td>
         <td><span class="badge ${esc((o.status||'').toLowerCase())}">${esc(o.status)}</span></td>`;
     }
   } catch (e) { $('exec-src').innerHTML = `<span class="badge fail">err</span>`; }
@@ -656,8 +683,8 @@ async function refreshPositions() {
     if (pf) {
       const cyc = d.last_cycle;
       strip.innerHTML =
-        `<span>CASH <b class="amber">$${fmt(pf.cash)}</b></span>` +
-        `<span>EQUITY <b class="amber">$${fmt(pf.equity)}</b></span>` +
+        `<span>CASH <b class="amber">${fmtMoney(pf.cash)}</b></span>` +
+        `<span>EQUITY <b class="amber">${fmtMoney(pf.equity)}</b></span>` +
         `<span>EXPOSURE <b>${(pf.exposure*100).toFixed(1)}%</b></span>` +
         `<span>DRAWDOWN <b class="${pf.drawdown > 0.05 ? 'red' : ''}">${(pf.drawdown*100).toFixed(2)}%</b></span>` +
         (cyc ? `<span>TRADER CYCLE <b>#${cyc.cycle}</b> ${cyc.halted ? '<b class="red">HALTED</b>' : '<b class="green">OK</b>'} @ ${String(cyc.started||'').slice(11,19)}</span>` : '<span>TRADER <b class="yellow">not running</b> — start with: quantbot trade SPY QQQ</span>');
@@ -676,10 +703,10 @@ async function refreshPositions() {
       tr.innerHTML = `
         <td style="font-weight:700;">${esc(p.symbol)}</td>
         <td class="${p.quantity >= 0 ? 'green' : 'red'}">${fmt(p.quantity, 4)}</td>
-        <td>${fmt(p.avg_price)}</td><td class="amber">${fmt(p.last)}</td>
-        <td>${fmt(p.market_value)}</td>
-        <td class="${upnl >= 0 ? 'green' : 'red'}">${upnl == null ? '—' : (upnl >= 0 ? '+' : '') + fmt(upnl)}</td>
-        <td class="${rpnl >= 0 ? 'green' : 'red'}">${rpnl == null ? '—' : (rpnl >= 0 ? '+' : '') + fmt(rpnl)}</td>`;
+        <td>${fmtSymbolMoney(p.symbol, p.avg_price)}</td><td class="amber">${fmtSymbolMoney(p.symbol, p.last)}</td>
+        <td>${fmtSymbolMoney(p.symbol, p.market_value)}</td>
+        <td class="${upnl >= 0 ? 'green' : 'red'}">${upnl == null ? '—' : (upnl >= 0 ? '+' : '') + fmtSymbolMoney(p.symbol, upnl)}</td>
+        <td class="${rpnl >= 0 ? 'green' : 'red'}">${rpnl == null ? '—' : (rpnl >= 0 ? '+' : '') + fmtSymbolMoney(p.symbol, rpnl)}</td>`;
     }
   } catch (e) { $('pos-src').innerHTML = `<span class="badge fail">err</span>`; }
 }
@@ -721,7 +748,7 @@ async function runScan() {
           <td style="font-weight:700;">${esc(s.symbol)}</td>
           <td><span class="badge ${esc(s.direction)}">${esc(s.direction)}</span></td>
           <td>${meterHTML(s.score, s.direction)}</td>
-          <td>${fmt(s.entry)}</td><td>${fmt(s.stop)}</td><td>${fmt(s.target)}</td>
+          <td>${fmtSymbolMoney(s.symbol, s.entry)}</td><td>${fmtSymbolMoney(s.symbol, s.stop)}</td><td>${fmtSymbolMoney(s.symbol, s.target)}</td>
           <td>${s.risk_reward ?? '—'}</td>
           <td style="text-align:left;" class="muted">${esc(comps)}</td>`;
       } else {
@@ -730,7 +757,7 @@ async function runScan() {
           <td><span class="badge ${esc(s.direction)}">${esc(s.direction)}</span></td>
           <td>${meterHTML(s.score, s.direction)}</td>
           <td>${fmt(s.trend_strength, 0)}</td>
-          <td>${fmt(s.entry)}</td><td>${fmt(s.stop)}</td><td>${fmt(s.target)}</td>
+          <td>${fmtSymbolMoney(s.symbol, s.entry)}</td><td>${fmtSymbolMoney(s.symbol, s.stop)}</td><td>${fmtSymbolMoney(s.symbol, s.target)}</td>
           <td>${s.risk_reward ?? '—'}</td><td class="muted">${esc(s.holding_period || '—')}</td>`;
       }
     }
@@ -771,9 +798,9 @@ async function runInsights() {
       div.className = `insight ${esc(i.direction)}`;
       const plan = i.trade_plan ? `
         <div class="plan">
-          <span>ENTRY <b>${fmt(i.trade_plan.entry)}</b></span>
-          <span>STOP <b class="red">${fmt(i.trade_plan.stop)}</b></span>
-          <span>TARGET <b class="green">${fmt(i.trade_plan.target)}</b></span>
+          <span>ENTRY <b>${fmtSymbolMoney(i.symbol, i.trade_plan.entry)}</b></span>
+          <span>STOP <b class="red">${fmtSymbolMoney(i.symbol, i.trade_plan.stop)}</b></span>
+          <span>TARGET <b class="green">${fmtSymbolMoney(i.symbol, i.trade_plan.target)}</b></span>
           <span>R:R <b>${i.trade_plan.risk_reward ?? '—'}</b></span>
           <span>HORIZON <b>${esc(i.trade_plan.horizon || '—')}</b></span>
         </div>` : '';
@@ -800,52 +827,153 @@ async function loadMorocco() {
   window._maLoaded = true;
   const out = $('ma-out');
   try {
-    const [u, c] = await Promise.all([api('/api/morocco/universe'), api('/api/morocco/calendar')]);
+    const [u, c, m] = await Promise.all([
+      getMoroccoUniverse(), api('/api/morocco/calendar'),
+      api('/api/morocco/macro').catch(() => null),
+    ]);
     out.innerHTML = '';
 
     const s = u.status || {};
     const sg = document.createElement('div'); sg.className = 'grid3';
     sg.append(
-      stat('Exchange', esc(s.exchange)), stat('Session', (s.status||'—').toUpperCase(), s.status==='open'?'green':''),
-      stat('Local Time', esc(s.local_time)), stat('Currency', esc(s.currency)),
-      stat('Listed (catalog)', u.market?.equities), stat('Indices', (u.indices||[]).map(i=>i.symbol).join(', ')),
+      stat('Marché / Exchange', esc(s.exchange)),
+      stat('Séance / Session', (s.status||'—').toUpperCase(), s.status==='open'?'green':''),
+      stat('Heure locale', esc(s.local_time)),
+      stat('Devise', esc(s.currency)),
+      stat('Valeurs cotées', u.market?.equities),
+      stat('Indices', (u.indices||[]).map(i=>i.symbol).join(', ')),
     );
-    out.appendChild(card('Bourse de Casablanca', sg));
+    out.appendChild(card('Bourse de Casablanca / Marché marocain', sg));
 
     const sect = document.createElement('div'); sect.className = 'hm';
     for (const [name, count] of Object.entries(u.market?.sectors || {})) {
       const div = document.createElement('div'); div.className = 'tile';
       div.style.background = 'var(--surface2)'; div.style.color = 'var(--text)';
-      div.innerHTML = `<b>${esc(name)}</b><div class="p muted">${count} listed</div>`;
+      div.innerHTML = `<b>${esc(name)}</b><div class="p muted">${count} valeurs</div>`;
       sect.appendChild(div);
     }
-    out.appendChild(card('Sector Map', sect));
+    out.appendChild(card('Carte sectorielle / Sector Map', sect));
+
+    if (m) {
+      const mg = document.createElement('div'); mg.className = 'grid3';
+      const rate = m.policy_rate || {};
+      const regimeFr = { easing: 'assouplissement', tightening: 'resserrement', 'on-hold': 'statu quo' }[m.regime] || m.regime;
+      mg.append(
+        stat('Taux directeur / Policy rate', rate.value != null ? rate.value + '%' : '—'),
+        stat('Régime / Regime', esc(regimeFr + ' (' + m.regime + ')'), m.regime === 'easing' ? 'green' : ''),
+        stat('Prochain conseil BAM / Next meeting', esc(m.next_meeting || '—')),
+      );
+      for (const ind of m.indicators || []) {
+        mg.append(stat(esc(ind.name), esc(ind.value + ' ' + ind.unit) + ` <span class="p muted">(${esc(ind.as_of)})</span>`));
+      }
+      const macroCard = card('Macro — Bank Al-Maghrib / HCP', mg);
+      macroCard.insertAdjacentHTML('beforeend', `<div class="note">${esc(m.note || '')}</div>`);
+      out.appendChild(macroCard);
+    }
 
     const t = document.createElement('table');
-    t.innerHTML = '<thead><tr><th>Ticker</th><th style="text-align:left;">Company</th><th style="text-align:left;">Sector</th></tr></thead>';
+    t.innerHTML = '<thead><tr><th>Code</th><th style="text-align:left;">Société</th><th style="text-align:left;">Secteur</th></tr></thead>';
     const tb = t.createTBody();
     for (const e of u.equities || []) {
       const r = tb.insertRow();
       r.innerHTML = `<td style="font-weight:700;">${esc(e.symbol)}</td><td style="text-align:left;">${esc(e.name)}</td><td style="text-align:left;" class="muted">${esc(e.sector)}</td>`;
     }
-    const uniCard = card('Moroccan Equity Universe', document.createElement('div'));
+    const uniCard = card('Univers actions marocaines / Moroccan Equity Universe', document.createElement('div'));
     const wrap = document.createElement('div'); wrap.className = 'scroll-y scroll-x'; wrap.appendChild(t);
     uniCard.replaceChild(wrap, uniCard.lastChild);
     out.appendChild(uniCard);
 
+    const sl = document.createElement('table');
+    sl.innerHTML = '<thead><tr><th>Début</th><th>Fin</th><th style="text-align:left;">Séance spéciale</th><th style="text-align:left;">Horaires</th></tr></thead>';
+    const slb = sl.createTBody();
+    for (const session of c.sessions || []) {
+      const r = slb.insertRow();
+      r.innerHTML = `<td>${esc(session.start_date)}</td><td>${esc(session.end_date)}</td><td style="text-align:left;">${esc(session.name)}</td><td style="text-align:left;" class="muted">${esc(session.phases)}</td>`;
+    }
+    out.appendChild(card('Séances spéciales / Special Sessions', sl));
+
     const hl = document.createElement('table');
-    hl.innerHTML = '<thead><tr><th>Date</th><th style="text-align:left;">Holiday</th></tr></thead>';
+    hl.innerHTML = '<thead><tr><th>Date</th><th style="text-align:left;">Jour férié / Holiday</th></tr></thead>';
     const hlb = hl.createTBody();
     for (const h of c.holidays || []) {
       const r = hlb.insertRow();
       r.innerHTML = `<td>${esc(h.date)}</td><td style="text-align:left;">${esc(h.name)}</td>`;
     }
-    out.appendChild(card('2026 Market Calendar', hl));
+    out.appendChild(card('Calendrier de marché 2026 / Market Calendar', hl));
 
     out.insertAdjacentHTML('beforeend',
-      `<div class="note">Live BVC price data requires a Moroccan market data feed (see the Morocco intelligence roadmap in docs/).
-       The catalog, calendar, sector map, and session clock above are live; scanners and insights plug in automatically once a
-       BVC price adapter is configured.</div>`);
+      `<div class="note">Données de prix BVC en direct: un flux de marché marocain licencié est requis.
+       Le catalogue, le calendrier, la carte sectorielle et l'horloge de séance sont actifs; les scanners et insights se brancheront
+       automatiquement lorsqu'un adaptateur de prix BVC sera configuré.</div>`);
+  } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
+}
+
+// ================== METALS ==================
+async function loadMetals() {
+  window._mtLoaded = true;
+  const out = $('mt-out');
+  try {
+    const m = await api('/api/metals');
+    out.innerHTML = '';
+
+    const rg = document.createElement('div'); rg.className = 'grid3';
+    const flags = (m.regime?.stress_flags || []);
+    rg.append(
+      stat('Regime', (m.regime?.label || '—').toUpperCase(), m.regime?.label === 'permissive' ? 'green' : m.regime?.label === 'blocked' ? 'red' : ''),
+      stat('Risk scalar', m.regime?.scalar ?? '—'),
+      stat('Macro stress flags', flags.length ? esc(flags.join(', ')) : 'none'),
+    );
+    out.appendChild(card('Macro Regime Gate', rg));
+
+    const mg = document.createElement('div'); mg.className = 'grid3';
+    for (const [metal, b] of Object.entries(m.metals || {})) {
+      const tsmom = b.tsmom ? `${b.tsmom.direction.toUpperCase()} ${b.tsmom.confidence}` : '—';
+      const carry = b.carry ? `${b.carry.direction.toUpperCase()} ${b.carry.confidence}` : '—';
+      mg.append(
+        stat(esc(metal.toUpperCase()) + ` <span class="p muted">(${esc(b.spot)} / ${esc(b.future)})</span>`,
+             b.last != null ? esc(String(b.last)) : '—'),
+        stat('Trend (TSMOM)', esc(tsmom), b.tsmom?.direction === 'long' ? 'green' : b.tsmom?.direction === 'short' ? 'red' : ''),
+        stat('Carry (basis)', esc(carry), b.carry?.direction === 'long' ? 'green' : b.carry?.direction === 'short' ? 'red' : ''),
+      );
+    }
+    out.appendChild(card('Gold & Silver — Trend and Carry', mg));
+
+    const rv = m.relative_value;
+    const rvg = document.createElement('div'); rvg.className = 'grid3';
+    if (rv) {
+      rvg.append(
+        stat('Spread regime', rv.active ? 'ACTIVE' : 'INACTIVE', rv.active ? 'green' : ''),
+        stat('Residual z', rv.z ?? '—'),
+        stat('Legs (gold / silver)', `${rv.leg_a ?? 0} / ${rv.leg_b ?? 0}`),
+        stat('Cointegration p', rv.coint_pvalue ?? '—'),
+        stat('Correlation', rv.correlation ?? '—'),
+        stat('Status', esc(rv.reason || 'tradeable')),
+      );
+    } else {
+      rvg.append(stat('Status', 'price data unavailable'));
+    }
+    out.appendChild(card('Gold–Silver Relative Value', rvg));
+
+    const al = m.allocation || {};
+    const ag = document.createElement('div'); ag.className = 'grid3';
+    ag.append(
+      stat('Gold', `${Math.round((al.gold ?? 0) * 100)}%`),
+      stat('Silver', `${Math.round((al.silver ?? 0) * 100)}%`),
+      stat('Cash', `${Math.round((al.cash ?? 0) * 100)}%`),
+    );
+    const alCard = card('Strategic Allocation (monthly cadence)', ag);
+    const tilts = (al.detail?.tilts || []);
+    alCard.insertAdjacentHTML('beforeend',
+      `<div class="note">${tilts.length ? 'Tilts: ' + esc(tilts.join('; ')) : 'Base weights — no macro tilts active.'}${al.detail?.drawdown_overlay ? ' Drawdown overlay active: metal weights halved.' : ''}</div>`);
+    out.appendChild(alCard);
+
+    if (m.errors && Object.keys(m.errors).length) {
+      out.insertAdjacentHTML('beforeend',
+        `<div class="note">Data gaps: ${esc(Object.keys(m.errors).join(', '))} — affected blocks degraded.</div>`);
+    }
+    out.insertAdjacentHTML('beforeend',
+      `<div class="note">Signals are advisory (docs/08): trend and carry dominate, the regime gate scales or blocks,
+       relative value trades only when the cointegration regime is active. Futures data via continuous front-month proxies.</div>`);
   } catch (e) { out.innerHTML = `<div class="error-banner">${esc(e.message)}</div>`; }
 }
 
@@ -905,7 +1033,7 @@ function renderRunResult(out, d) {
   sgrid.append(
     stat('Direction', `<span class="badge ${sig.direction}">${sig.direction}</span>`),
     stat('Confidence', sig.confidence != null ? (sig.confidence*100).toFixed(1)+'%' : '—'),
-    stat('Price', sig.price != null ? '$'+fmt(sig.price) : '—'),
+    stat('Price', fmtSymbolMoney(d.symbol, sig.price)),
     stat('Signal ID', d.signal_id ?? '—'), stat('Order ID', d.order_id ?? '—'), stat('Bar ID', d.bar_id ?? '—'),
   );
   out.appendChild(card('Signal — ' + d.symbol, sgrid));
@@ -989,7 +1117,7 @@ function renderUniverseResult(out, d) {
       <td style="font-weight:700;">${esc(sym)}</td>
       <td><span class="badge ${esc(p.direction)}">${esc(p.direction)}</span></td>
       <td>${(p.confidence*100).toFixed(1)}%</td>
-      <td>${p.price != null ? '$'+fmt(p.price) : '—'}</td>
+      <td>${fmtSymbolMoney(sym, p.price)}</td>
       <td>${(p.fraction*100).toFixed(2)}%</td>
       <td>${fmt(p.quantity)}</td>
       <td>${p.signal_id ?? '—'}</td><td>${p.order_id ?? '—'}</td>`;

@@ -1,10 +1,13 @@
-"""Real-time trading loop: quant + stochastic + sentiment on live market data.
+"""Real-time trading loop: quant ensemble + confirmations + sentiment on live data.
 
 Every cycle, per symbol:
-  1. fetch real daily history (signals) and live intraday bars (stochastic, price)
-  2. score: regime-weighted mean-reversion/momentum ensemble + stochastic oscillator
+  1. fetch real daily history (signals) and live intraday bars (price)
+  2. score: regime-weighted mean-reversion/momentum ensemble sets the direction;
+     the stochastic oscillator is confirmation-only (tilts confidence, never
+     flips direction — docs/08: single-indicator rules are fragile)
   3. tilt confidence by aggregated news sentiment (small, bounded effect)
-  4. apply risk gates (vol regime scalar, kill switches) and vol-targeted sizing
+  4. apply gates: macro regime filter (FRED stress flags when configured),
+     vol regime scalar, kill switches; then vol-targeted sizing
   5. diff target vs current position and execute the delta
      - Alpaca when API keys are configured, instant paper fills otherwise
 
@@ -28,6 +31,7 @@ from .execution.paper import AlpacaBroker, PaperBroker
 from .live import LiveDataService
 from .models import OrderIntent, Signal, SignalDirection
 from .sentiment import sentiment_tilt
+from .strategies.regime import RegimeFilter
 from .strategies.signals import (
     TRADING_DAYS_PER_YEAR,
     ensemble_snapshot,
@@ -41,8 +45,8 @@ from .strategies.signals import (
 
 logger = logging.getLogger("quantbot.trader")
 
-MIN_ORDER_NOTIONAL = 25.0  # skip dust rebalances
-STOCHASTIC_WEIGHT = 0.35   # ensemble carries the rest
+MIN_ORDER_NOTIONAL = 25.0    # skip dust rebalances
+STOCHASTIC_TILT = 0.15       # confirmation-only: max ±15% confidence adjustment
 
 
 @dataclass(slots=True)
@@ -74,6 +78,7 @@ class LiveTrader:
         self.interval = max(15, interval or app.settings.trade_interval)
         self.live = live_service or LiveDataService(app.settings, repository=app.repository)
         self.fetch_history = history_fetcher or app.data_pipeline.fetch_history
+        self.regime = RegimeFilter(app.settings)
         self.cycle_count = 0
 
         if broker is not None:
@@ -160,25 +165,26 @@ class LiveTrader:
             momentum_weight=mom_weight,
         )
 
-        # --- stochastic oscillator on daily bars ---
+        # --- stochastic oscillator: confirmation only, never sets direction ---
         stochastic = (SignalDirection.FLAT, 0.0)
         if {"High", "Low"}.issubset(history.columns):
             stochastic = stochastic_snapshot(history["High"], history["Low"], closes)
 
-        score = 0.0
-        for (direction, confidence), weight in ((ensemble, 1.0 - STOCHASTIC_WEIGHT), (stochastic, STOCHASTIC_WEIGHT)):
-            if direction is SignalDirection.LONG:
-                score += weight * confidence
-            elif direction is SignalDirection.SHORT:
-                score -= weight * confidence
-
-        direction = SignalDirection.LONG if score > 0 else SignalDirection.SHORT if score < 0 else SignalDirection.FLAT
-        confidence = min(1.0, abs(score))
+        direction, confidence = ensemble
+        if direction is not SignalDirection.FLAT and stochastic[0] is not SignalDirection.FLAT:
+            if stochastic[0] is direction:
+                confidence = min(1.0, confidence * (1.0 + STOCHASTIC_TILT * stochastic[1]))
+            else:
+                confidence *= 1.0 - STOCHASTIC_TILT * stochastic[1]
 
         # --- sentiment tilt (bounded ±20%) ---
         senti = symbol_sentiment.get(symbol, {})
         senti_score = senti.get("score")
         confidence *= sentiment_tilt(senti_score)
+
+        # --- macro regime gate (vol left to the risk engine below) ---
+        macro_regime = self.regime.assess(vol_percentile=None)
+        confidence *= macro_regime.scalar
 
         # --- risk gates ---
         vol_percentile = realized_vol_percentile(returns)
@@ -202,8 +208,10 @@ class LiveTrader:
 
         detail = {
             "ensemble": f"{ensemble[0].value}:{ensemble[1]:.3f}",
-            "stochastic": f"{stochastic[0].value}:{stochastic[1]:.3f}",
+            "stochastic": f"{stochastic[0].value}:{stochastic[1]:.3f} (confirm-only)",
             "sentiment_label": senti.get("label", "n/a"),
+            "macro_regime": macro_regime.label,
+            "macro_scalar": round(macro_regime.scalar, 3),
             "vol_percentile": round(vol_percentile, 3),
             "regime_scalar": round(regime_scalar, 3),
             "trend_efficiency": round(efficiency, 3),

@@ -103,6 +103,11 @@ class LiveDataService:
         if not items:
             items = self.market_provider().news(symbols, limit)
 
+        moroccan = self._moroccan_news(symbols, limit)
+        if moroccan:
+            source += "+ma"
+            items = (moroccan + items)[:limit]
+
         x_posts = self._x_posts(symbols)
         if x_posts:
             source += "+x"
@@ -114,6 +119,21 @@ class LiveDataService:
             "items": items,
             "symbol_sentiment": sentiment.aggregate_by_symbol(items),
         }
+
+    def _moroccan_news(self, symbols: list[str], limit: int) -> list[dict[str, Any]]:
+        """Moroccan press headlines when the request includes BVC tickers."""
+        from .data.providers import MoroccanNewsProvider
+        from .markets import casablanca
+
+        bvc = {i.symbol for i in casablanca.MOROCCAN_EQUITIES + casablanca.MOROCCAN_INDICES}
+        requested = [s for s in symbols if s in bvc]
+        if not requested:
+            return []
+        try:
+            return MoroccanNewsProvider(self.settings).news(requested, limit)
+        except Exception as exc:
+            logger.warning("moroccan news failed: %s", exc)
+            return []
 
     def _x_posts(self, symbols: list[str], limit: int = 10) -> list[dict[str, Any]]:
         """Latest $TICKER cashtag posts via the official X API v2 (needs X_BEARER_TOKEN)."""

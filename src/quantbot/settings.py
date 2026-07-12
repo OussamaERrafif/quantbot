@@ -15,6 +15,15 @@ class Settings(BaseSettings):
     marketaux_api_key: str = Field(default="", alias="MARKETAUX_API_KEY")
     fred_api_key: str = Field(default="", alias="FRED_API_KEY")
     x_bearer_token: str = Field(default="", alias="X_BEARER_TOKEN")
+    # Moroccan financial press RSS feeds (comma-separated; each fails independently)
+    morocco_news_feeds: str = Field(
+        default=(
+            "https://www.boursenews.ma/rss,"
+            "https://medias24.com/feed/,"
+            "https://www.leboursier.ma/feed/"
+        ),
+        alias="QB_MOROCCO_NEWS_FEEDS",
+    )
     trade_interval: int = Field(default=60, alias="TRADE_INTERVAL")
     redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
     database_url: str = Field(

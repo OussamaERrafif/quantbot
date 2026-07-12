@@ -4,6 +4,10 @@ Primary scorer is VADER (vaderSentiment, MIT) extended with a finance-specific
 lexicon (VADER alone misses words like "downgrade" or "beats"). If VADER is not
 installed, a small built-in lexicon keeps everything working.
 
+French headlines (Moroccan financial press: L'Economiste, Medias24, Boursenews,
+LeBoursier) are detected heuristically and scored against a dedicated French
+financial lexicon — VADER is English-only and would score them 0.
+
 Scores are in [-1, 1]: negative = bearish, positive = bullish.
 """
 
@@ -41,7 +45,64 @@ FINANCIAL_LEXICON: dict[str, float] = {
     "guidance cut": -2.5, "sec charges": -2.6, "fraud": -3.0, "nightmare": -2.4,
 }
 
+# French financial-press vocabulary, same -4 .. +4 convention. Keys are
+# apostrophe-free stems ("s'envole" tokenizes to "envole") without needing
+# every conjugated form — headlines use a narrow set of verb forms.
+FRENCH_FINANCIAL_LEXICON: dict[str, float] = {
+    # bullish
+    "hausse": 1.8, "progresse": 1.6, "progression": 1.5, "bondit": 2.3, "bond": 1.8,
+    "envole": 2.6, "envolée": 2.6, "grimpe": 2.0, "record": 1.5, "records": 1.5,
+    "bénéfice": 1.6, "bénéfices": 1.6, "croissance": 1.4, "dividende": 0.8,
+    "relèvement": 1.8, "relève": 1.5, "surperformance": 2.4, "surperforme": 2.4,
+    "acheter": 1.4, "optimiste": 2.0, "rebond": 1.7, "rebondit": 1.7,
+    "redressement": 1.5, "amélioration": 1.4, "améliore": 1.4, "dépasse": 1.9,
+    "solide": 1.4, "solides": 1.4, "robuste": 1.4, "rallye": 2.3, "embellie": 1.7,
+    "gagne": 1.5, "rachat": 1.4, "profite": 1.2, "élevé": 1.0, "excédent": 1.5,
+    # bearish
+    "baisse": -1.6, "chute": -2.4, "chuté": -2.4, "plonge": -2.7, "plongeon": -2.7,
+    "dégringole": -2.6, "dégringolade": -2.6, "effondre": -3.0, "effondrement": -3.0,
+    "recul": -1.5, "recule": -1.5, "repli": -1.4, "perte": -1.8, "pertes": -1.8,
+    "déficit": -2.0, "avertissement": -2.0, "avertit": -2.0, "alerte": -1.7,
+    "abaissement": -2.2, "abaisse": -2.0, "dégradation": -2.2, "dégrade": -2.2,
+    "sous-performance": -2.4, "vendre": -1.4, "faillite": -3.2, "liquidation": -2.4,
+    "amende": -1.8, "sanction": -1.8, "enquête": -1.6, "poursuite": -1.6,
+    "licenciements": -2.2, "scandale": -2.5, "fraude": -3.0, "inflation": -0.8,
+    "récession": -2.4, "ralentissement": -1.5, "pessimiste": -2.0,
+    "inquiétude": -1.5, "inquiétudes": -1.5, "craintes": -1.5, "tensions": -1.2,
+    "décote": -1.5, "suspendu": -1.7, "suspension": -1.7, "effrite": -1.4,
+}
+
+# Very common French function words; >= 2 hits marks a headline as French.
+_FRENCH_HINTS: frozenset[str] = frozenset(
+    {
+        "le", "la", "les", "des", "du", "de", "un", "une", "et", "en", "sur",
+        "pour", "avec", "après", "chez", "son", "ses", "au", "aux", "dans",
+        "plus", "vers", "malgré", "grâce", "ce", "cette", "leurs",
+    }
+)
+
 _TOKEN_RE = re.compile(r"[a-z][a-z\-']+")
+# French tokens: keep accents, split on apostrophes (elisions: l'action -> action)
+_FRENCH_TOKEN_RE = re.compile(r"[a-zà-öø-ÿ]+(?:-[a-zà-öø-ÿ]+)*")
+
+
+def _french_tokens(text: str) -> list[str]:
+    return _FRENCH_TOKEN_RE.findall(text.lower())
+
+
+def is_french(text: str) -> bool:
+    """Cheap language sniff: enough French function words in the headline."""
+    tokens = _french_tokens(text)
+    hits = sum(1 for token in tokens if token in _FRENCH_HINTS)
+    return hits >= 2
+
+
+def _score_french(text: str) -> float:
+    tokens = _french_tokens(text)
+    hits = [FRENCH_FINANCIAL_LEXICON[t] for t in tokens if t in FRENCH_FINANCIAL_LEXICON]
+    if not hits:
+        return 0.0
+    return max(-1.0, min(1.0, sum(hits) / (len(hits) * 4.0)))
 
 
 @lru_cache(maxsize=1)
@@ -61,6 +122,9 @@ def score_text(text: str) -> float:
     """Sentiment of one headline in [-1, 1]."""
     if not text or not text.strip():
         return 0.0
+
+    if is_french(text):
+        return _score_french(text)
 
     analyzer = _vader_analyzer()
     if analyzer is not None:

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from typing import Any
 
-from .base import MarketVenue, SessionPhase
+from .base import MarketVenue, SessionOverride, SessionPhase
 
 # --------------------------------------------------------------------- venue
 
@@ -40,6 +40,21 @@ _HOLIDAYS_2026: dict[str, str] = {
     "2026-11-18": "Independence Day",
 }
 
+_RAMADAN_SESSIONS_2026: tuple[SessionOverride, ...] = (
+    SessionOverride(
+        name="ramadan",
+        start_date=date(2026, 2, 18),
+        end_date=date(2026, 3, 19),
+        phases=(
+            SessionPhase("pre-open", time(9, 0), time(9, 30)),
+            SessionPhase("open", time(9, 30), time(13, 20)),
+            SessionPhase("closing-auction", time(13, 20), time(13, 30)),
+            SessionPhase("trading-at-last", time(13, 30), time(13, 40)),
+        ),
+        note="Expected Ramadan shortened session; confirm with BVC circular each year.",
+    ),
+)
+
 CASABLANCA = MarketVenue(
     code="casablanca",
     name="Bourse de Casablanca",
@@ -51,6 +66,7 @@ CASABLANCA = MarketVenue(
         SessionPhase("closing-auction", time(15, 20), time(15, 30)),
         SessionPhase("trading-at-last", time(15, 30), time(15, 40)),
     ),
+    special_sessions=_RAMADAN_SESSIONS_2026,
     holidays=frozenset(date.fromisoformat(d) for d in _HOLIDAYS_2026),
 )
 
@@ -62,6 +78,27 @@ def market_calendar(year: int = 2026) -> list[dict[str, str]]:
         for day, name in sorted(_HOLIDAYS_2026.items())
         if day.startswith(str(year))
     ]
+
+
+def session_calendar(year: int = 2026) -> list[dict[str, str]]:
+    """Special session windows, sorted by start date."""
+    sessions: list[dict[str, str]] = []
+    for session in CASABLANCA.special_sessions:
+        if session.start_date.year <= year <= session.end_date.year:
+            sessions.append(
+                {
+                    "name": session.name,
+                    "start_date": session.start_date.isoformat(),
+                    "end_date": session.end_date.isoformat(),
+                    "phases": ", ".join(
+                        f"{phase.name} {phase.start.strftime('%H:%M')}-{phase.end.strftime('%H:%M')}"
+                        for phase in session.phases
+                    ),
+                    "note": session.note,
+                    "venue": "casablanca",
+                }
+            )
+    return sessions
 
 
 def upcoming_holidays(now: datetime | None = None, limit: int = 5) -> list[dict[str, str]]:
@@ -193,5 +230,5 @@ def describe() -> dict[str, Any]:
         "equities": len(MOROCCAN_EQUITIES),
         "indices": [i.symbol for i in MOROCCAN_INDICES],
         "sectors": sectors,
-        "session": "09:30-15:20 continuous, 15:20-15:30 closing auction (Africa/Casablanca)",
+        "session": "09:30-15:20 continuous, 15:20-15:30 closing auction (Africa/Casablanca); Ramadan expected shortened session 09:30-13:20",
     }

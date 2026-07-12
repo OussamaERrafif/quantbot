@@ -825,6 +825,10 @@ def test_live_trader_cycle_with_fakes(tmp_path) -> None:
     decision = summary["decisions"][0]
     assert decision["action"] in ("buy", "hold")
     assert summary["portfolio"]["equity"] > 0
+    # docs/08: stochastic is confirmation-only; macro regime gate active (permissive offline)
+    assert "confirm-only" in decision["detail"]["stochastic"]
+    assert decision["detail"]["macro_regime"] == "permissive"
+    assert decision["detail"]["macro_scalar"] == 1.0
     if decision["action"] == "buy":
         assert broker.position_quantity("TEST") > 0.0
         assert repo.list_orders(limit=5)[0]["status"] == "filled"

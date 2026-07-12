@@ -1,4 +1,4 @@
-alpaca-trade-api>=3.2.0
+alpaca-py>=0.21
 fastapi>=0.111
 jinja2>=3.1
 numpy>=1.26
@@ -14,6 +14,7 @@ sqlalchemy>=2.0
 statsmodels>=0.14
 uvicorn>=0.30
 vaderSentiment>=3.3
+alembic>=1.13
 yfinance>=0.2
 
 [all]
@@ -28,6 +29,7 @@ vectorbt>=0.26
 pytest>=8.3
 ruff>=0.6
 mypy>=1.11
+httpx2>=0.28
 
 [execution]
 ccxt>=4.4
@@ -39,3 +41,6 @@ transformers>=4.43
 torch>=2.3
 xgboost>=2.1
 hmmlearn>=0.3
+
+[monitoring]
+sentry-sdk>=2.0

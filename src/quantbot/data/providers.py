@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any, Protocol, runtime_checkable
 
 import pandas as pd
@@ -207,6 +208,141 @@ class MarketauxNewsProvider:
             for _, row in frame.iterrows()
         ]
         return sort_news(items)[:limit]
+
+
+class MoroccanNewsProvider:
+    """News-only provider: Moroccan financial press via RSS.
+
+    Feeds are configurable (`QB_MOROCCO_NEWS_FEEDS`, comma-separated URLs) and
+    each one fails independently. Headlines are tagged with BVC tickers by
+    matching instrument names/aliases from the Casablanca catalog; untagged
+    items are kept as general Moroccan market news (symbol=None).
+    """
+
+    venue = "casablanca"
+
+    def __init__(self, settings: Settings, fetcher: Any | None = None) -> None:
+        # fetcher(url) -> bytes, injectable for tests
+        self.settings = settings
+        self._fetcher = fetcher
+
+    def news(self, symbols: list[str], limit: int = 20) -> list[dict[str, Any]]:
+        wanted = {s.upper() for s in symbols if s.strip()}
+        items: list[dict[str, Any]] = []
+        seen_titles: set[str] = set()
+        for url in self._feed_urls():
+            try:
+                payload = self._fetch(url)
+                parsed = self._parse_feed(payload)
+            except Exception as exc:
+                logger.warning("moroccan news feed failed (%s): %s", url, exc)
+                continue
+            for item in parsed:
+                if item["title"] not in seen_titles:
+                    seen_titles.add(item["title"])
+                    items.append(item)
+
+        matched = [i for i in items if i["symbol"] and (not wanted or i["symbol"] in wanted)]
+        general = [i for i in items if i["symbol"] is None]
+        return (sort_news(matched) + sort_news(general))[:limit]
+
+    def _feed_urls(self) -> list[str]:
+        raw = getattr(self.settings, "morocco_news_feeds", "") or ""
+        return [url.strip() for url in raw.split(",") if url.strip()]
+
+    def _fetch(self, url: str) -> bytes:
+        if self._fetcher is not None:
+            return bytes(self._fetcher(url))
+        import requests
+
+        response = requests.get(url, timeout=10, headers={"User-Agent": "quantbot/1.0"})
+        response.raise_for_status()
+        return response.content
+
+    def _parse_feed(self, payload: bytes) -> list[dict[str, Any]]:
+        import xml.etree.ElementTree as ET
+
+        root = ET.fromstring(payload)
+        channel = root.find("channel")
+        if channel is None:  # Atom or unexpected shape — skip quietly
+            return []
+        feed_title = (channel.findtext("title") or "unknown").strip()
+
+        items: list[dict[str, Any]] = []
+        for node in channel.findall("item"):
+            title = (node.findtext("title") or "").strip()
+            if not title:
+                continue
+            items.append(
+                {
+                    "symbol": self._tag_symbol(title),
+                    "title": title,
+                    "source": feed_title,
+                    "published_at": self._parse_pubdate(node.findtext("pubDate")),
+                    "sentiment": None,
+                    "url": (node.findtext("link") or "").strip() or None,
+                }
+            )
+        return items
+
+    @staticmethod
+    def _parse_pubdate(raw: str | None) -> str | None:
+        if not raw:
+            return None
+        from email.utils import parsedate_to_datetime
+
+        try:
+            return parsedate_to_datetime(raw.strip()).isoformat()
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _tag_symbol(title: str) -> str | None:
+        normalized = _normalize_french(title)
+        for alias, symbol in _moroccan_aliases().items():
+            if alias in normalized:
+                return symbol
+        return None
+
+
+def _normalize_french(text: str) -> str:
+    """Lowercase and strip accents so 'Société' matches catalog's 'Societe'."""
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+# Words too generic to identify an instrument on their own.
+_GENERIC_NAME_WORDS = frozenset(
+    {
+        "bank", "banque", "banques", "maroc", "morocco", "moroccan", "societe",
+        "compagnie", "groupe", "holding", "capital", "credit", "auto", "telecom",
+        "index", "shares", "universe", "stock", "systems", "marketing", "delta",
+        "promotion", "contractors", "miniere", "metallurgique", "boissons",
+    }
+)
+
+
+@lru_cache(maxsize=1)
+def _moroccan_aliases() -> dict[str, str]:
+    """Normalized instrument-name aliases -> BVC ticker, longest alias first."""
+    from ..markets import casablanca
+
+    aliases: dict[str, str] = {}
+    instruments = casablanca.MOROCCAN_EQUITIES + casablanca.MOROCCAN_INDICES
+    for instrument in instruments:
+        name = _normalize_french(instrument.name)
+        aliases[name] = instrument.symbol
+        if instrument.kind == "index":
+            # Index tickers (MASI, MSI20) are the names the press actually uses
+            aliases[_normalize_french(instrument.symbol)] = instrument.symbol
+        # Distinctive single words ("attijariwafa", "managem", "cosumar")
+        for word in name.replace("(", " ").replace(")", " ").split():
+            if len(word) >= 6 and word not in _GENERIC_NAME_WORDS:
+                aliases.setdefault(word, instrument.symbol)
+    # Longest first so "attijariwafa bank" wins over "attijariwafa"
+    return dict(sorted(aliases.items(), key=lambda kv: len(kv[0]), reverse=True))
 
 
 def get_provider(venue: str, settings: Settings | None = None) -> MarketDataProvider:

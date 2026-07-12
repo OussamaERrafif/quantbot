@@ -6,6 +6,7 @@ from quantbot.markets import (
     market_calendar,
     moroccan_equities,
     sector_map,
+    session_calendar,
     universe_symbols,
     venue_status,
 )
@@ -38,6 +39,18 @@ def test_casablanca_session_and_holidays():
     assert bvc.status(datetime(2026, 7, 8, 14, 25, tzinfo=timezone.utc))["status"] == "closing-auction"
 
 
+def test_casablanca_ramadan_shortened_session():
+    bvc = get_venue("casablanca")
+    midday = bvc.status(datetime(2026, 2, 25, 12, 0, tzinfo=timezone.utc))
+    assert midday["status"] == "open"
+    assert midday["session"] == "ramadan"
+    assert "shortened" in midday["session_note"]
+
+    after_ramadan_close = bvc.status(datetime(2026, 2, 25, 14, 0, tzinfo=timezone.utc))
+    assert after_ramadan_close["status"] == "closed"
+    assert after_ramadan_close["is_trading_day"] is True
+
+
 def test_market_calendar_and_upcoming():
     calendar = market_calendar(2026)
     names = {entry["name"] for entry in calendar}
@@ -46,6 +59,10 @@ def test_market_calendar_and_upcoming():
     upcoming = upcoming_holidays(datetime(2026, 1, 1, tzinfo=timezone.utc), limit=3)
     assert len(upcoming) == 3
     assert upcoming[0]["date"] == "2026-01-01"
+    sessions = session_calendar(2026)
+    assert sessions[0]["name"] == "ramadan"
+    assert sessions[0]["start_date"] == "2026-02-18"
+    assert "open 09:30-13:20" in sessions[0]["phases"]
 
 
 def test_moroccan_universe_catalog():
@@ -65,3 +82,30 @@ def test_moroccan_universe_catalog():
 def test_venue_status_shape():
     status = venue_status("casablanca")
     assert {"venue", "exchange", "status", "local_time", "currency"} <= set(status)
+
+
+def test_bam_macro_summary():
+    from quantbot.markets import macro
+
+    summary = macro.macro_summary(datetime(2026, 7, 12, tzinfo=timezone.utc))
+    assert summary["policy_rate"]["value"] == 2.25
+    assert summary["regime"] == "easing"  # last two moves were cuts
+    assert summary["next_meeting"] == "2026-09-22"
+    assert len(summary["meetings"]) == 4
+    assert all(m["date"].startswith("2026") for m in summary["meetings"])
+    names = {ind["name"] for ind in summary["indicators"]}
+    assert any("Taux directeur" in n for n in names)
+    assert all({"value", "unit", "as_of", "source"} <= set(ind) for ind in summary["indicators"])
+
+
+def test_bam_macro_upcoming_events_window():
+    from quantbot.markets import macro
+
+    # 2026-09-01 is 21 days before the expected September council
+    events = macro.macro_events_upcoming(datetime(2026, 9, 1, tzinfo=timezone.utc), days=45)
+    assert [e["date"] for e in events] == ["2026-09-22"]
+    assert events[0]["days_away"] == "21"
+    # nothing within 10 days of mid-July
+    assert macro.macro_events_upcoming(datetime(2026, 7, 12, tzinfo=timezone.utc), days=10) == []
+    # after the December meeting there is no next meeting in the seed
+    assert macro.next_meeting(datetime(2026, 12, 23, tzinfo=timezone.utc)) is None

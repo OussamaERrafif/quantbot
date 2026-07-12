@@ -21,12 +21,25 @@ class SessionPhase:
 
 
 @dataclass(frozen=True, slots=True)
+class SessionOverride:
+    name: str
+    start_date: date
+    end_date: date
+    phases: tuple[SessionPhase, ...]
+    note: str = ""
+
+    def applies(self, day: date) -> bool:
+        return self.start_date <= day <= self.end_date
+
+
+@dataclass(frozen=True, slots=True)
 class MarketVenue:
     code: str
     name: str
     timezone: str
     currency: str
     phases: tuple[SessionPhase, ...]
+    special_sessions: tuple[SessionOverride, ...] = ()
     holidays: frozenset[date] = field(default_factory=frozenset)
     weekend: frozenset[int] = frozenset({5, 6})  # Mon=0 .. Sun=6
 
@@ -36,23 +49,36 @@ class MarketVenue:
     def is_trading_day(self, day: date) -> bool:
         return day.weekday() not in self.weekend and day not in self.holidays
 
+    def session_override(self, day: date) -> SessionOverride | None:
+        for session in self.special_sessions:
+            if session.applies(day):
+                return session
+        return None
+
+    def phases_for(self, day: date) -> tuple[SessionPhase, ...]:
+        override = self.session_override(day)
+        return override.phases if override else self.phases
+
     def phase_at(self, now: datetime) -> str:
         if not self.is_trading_day(now.date()):
             return "closed"
         moment = now.timetz().replace(tzinfo=None)
-        for phase in self.phases:
+        for phase in self.phases_for(now.date()):
             if phase.start <= moment < phase.end:
                 return phase.name
         return "closed"
 
     def status(self, now: datetime | None = None) -> dict[str, Any]:
         local_now = (now or datetime.now(timezone.utc)).astimezone(self.tz())
+        override = self.session_override(local_now.date())
         return {
             "venue": self.code,
             "exchange": self.name,
             "currency": self.currency,
             "status": self.phase_at(local_now),
             "is_trading_day": self.is_trading_day(local_now.date()),
+            "session": override.name if override else "regular",
+            "session_note": override.note if override else "",
             "local_time": local_now.strftime("%Y-%m-%d %H:%M:%S"),
             "timezone": self.timezone,
             "utc_time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),

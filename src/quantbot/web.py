@@ -5,11 +5,13 @@ import secrets as _secrets
 import time
 import traceback
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from typing import NoReturn
 
 import pandas as pd
-from fastapi import FastAPI, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -18,13 +20,15 @@ from .cache import TTLCache
 from .intelligence.analytics import portfolio_analytics
 from .intelligence.daytrading import day_trade_setup
 from .intelligence.insights import InsightEngine
+from .intelligence.metals import metals_snapshot
 from .intelligence.swing import swing_setup
 from .live import LiveDataService
-from .markets import casablanca, list_venues, sector_map, venue_status
+from .markets import casablanca, list_venues, macro, sector_map, session_calendar, venue_status
 from .models import SignalDirection
 from .observability import MetricsRegistry, init_sentry
 from .security import SESSION_COOKIE, RateLimiter, redact_url, role_satisfies, sign_token, verify_token
 from .settings import Settings
+from .strategies.regime import RegimeFilter
 from .workflow import TradingWorkflow
 
 HERE = Path(__file__).resolve().parent
@@ -36,6 +40,28 @@ logger = logging.getLogger("quantbot.web")
 PUBLIC_PATHS = {"/", "/healthz", "/metrics", "/api/login", "/api/logout", "/api/me"}
 # Expensive endpoints get a per-IP rate limit regardless of auth
 HEAVY_PREFIXES = ("/api/run", "/api/universe", "/api/scanner", "/api/insights")
+
+
+@dataclass(slots=True)
+class WebServices:
+    settings: Settings
+    bot: QuantBotApp
+    workflow: TradingWorkflow
+    live: LiveDataService
+    cache: TTLCache
+    metrics: MetricsRegistry
+
+
+def get_services(request: Request) -> WebServices:
+    return request.app.state.services
+
+
+def get_bot(services: WebServices = Depends(get_services)) -> QuantBotApp:
+    return services.bot
+
+
+def get_live_service(services: WebServices = Depends(get_services)) -> LiveDataService:
+    return services.live
 
 
 def _required_role(path: str) -> str | None:
@@ -57,6 +83,14 @@ def create_app(
     live = live_service or LiveDataService(settings, repository=bot.repository)
     cache = TTLCache()
     metrics = MetricsRegistry()
+    services = WebServices(
+        settings=settings,
+        bot=bot,
+        workflow=workflow,
+        live=live,
+        cache=cache,
+        metrics=metrics,
+    )
     login_limiter = RateLimiter(max_requests=5, window_seconds=60.0)
     heavy_limiter = RateLimiter(max_requests=30, window_seconds=60.0)
     init_sentry(settings.sentry_dsn, environment=settings.environment)
@@ -84,6 +118,7 @@ def create_app(
         yield
 
     app = FastAPI(title="QuantBot Dashboard", lifespan=_lifespan)
+    app.state.services = services
     app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
     # ------------------------------------------------------------- middleware
@@ -197,6 +232,21 @@ def create_app(
         request.state.cache_status = "hit" if hit else "miss"
         return value
 
+    def bad_request(message: str) -> NoReturn:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message)
+
+    def upstream_error(message: str) -> NoReturn:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=message)
+
+    def internal_error(message: str) -> NoReturn:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=message)
+
+    def parse_symbols(symbols: str) -> list[str]:
+        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if not sym_list:
+            bad_request("at least one symbol is required")
+        return sym_list
+
     def cached_quotes(request: Request | None, symbols: list[str]) -> list[dict]:
         ordered = sorted({s.upper() for s in symbols if s.strip()})
         if not ordered:
@@ -206,6 +256,8 @@ def create_app(
         if request is not None:
             request.state.cache_status = "hit" if hit else "miss"
         return value
+
+    regime_filter = RegimeFilter(settings)  # app-scoped: macro fetch cache survives requests
 
     def _fetch_histories(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], dict[str, str]]:
         histories: dict[str, pd.DataFrame] = {}
@@ -225,13 +277,14 @@ def create_app(
         try:
             history = bot.data_pipeline.fetch_history(symbol)
         except Exception as e:
-            return {"error": f"fetch_history failed: {e}"}
+            logger.error("fetch_history failed for %s: %s", symbol, e)
+            upstream_error(f"fetch_history failed: {e}")
         try:
             result = workflow.run_symbol(symbol, history, persist=False)
         except Exception as e:
             tb = traceback.format_exc()
             logger.error("run_symbol failed for %s: %s\n%s", symbol, e, tb)
-            return {"error": f"run_symbol failed: {e}"}
+            internal_error(f"run_symbol failed: {e}")
 
         return {
             "symbol": result.symbol,
@@ -260,13 +313,14 @@ def create_app(
             try:
                 histories[sym] = bot.data_pipeline.fetch_history(sym)
             except Exception as e:
-                return {"error": f"fetch_history({sym}) failed: {e}"}
+                logger.error("fetch_history failed for %s: %s", sym, e)
+                upstream_error(f"fetch_history({sym}) failed: {e}")
         try:
             result = workflow.run_universe(histories, persist=False)
         except Exception as e:
             tb = traceback.format_exc()
             logger.error("run_universe failed: %s\n%s", e, tb)
-            return {"error": f"run_universe failed: {e}"}
+            internal_error(f"run_universe failed: {e}")
 
         return {
             "symbols": result.symbols,
@@ -296,65 +350,85 @@ def create_app(
     # ------------------------------------------------------------- endpoints
 
     @app.get("/api/describe")
-    def api_describe():
-        payload = bot.describe()
+    def api_describe(app_bot: QuantBotApp = Depends(get_bot)):
+        payload = app_bot.describe()
         payload["database_url"] = redact_url(str(payload.get("database_url", "")))
         return payload
 
     @app.get("/api/market-status")
-    def api_market_status():
-        return live.market_status()
+    def api_market_status(live_data: LiveDataService = Depends(get_live_service)):
+        return live_data.market_status()
 
     @app.get("/api/markets")
     def api_markets():
         return {"venues": [venue_status(code) for code in list_venues()]}
 
     @app.get("/api/quotes")
-    def api_quotes(request: Request, symbols: str = Query(..., description="Comma-separated symbols")):
-        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    def api_quotes(
+        request: Request,
+        symbols: str = Query(..., description="Comma-separated symbols"),
+        live_data: LiveDataService = Depends(get_live_service),
+    ):
+        sym_list = parse_symbols(symbols)
         try:
             quotes = cached_quotes(request, sym_list)
             by_symbol = {q["symbol"]: q for q in quotes}
             ordered = [by_symbol[s] for s in dict.fromkeys(sym_list) if s in by_symbol]
-            return {"quotes": ordered, "status": live.market_status()}
+            return {"quotes": ordered, "status": live_data.market_status()}
         except Exception as e:
             logger.error("quotes failed: %s\n%s", e, traceback.format_exc())
-            return {"error": f"quotes failed: {e}"}
+            upstream_error(f"quotes failed: {e}")
 
     @app.get("/api/intraday/{symbol}")
-    def api_intraday(request: Request, symbol: str, period: str = "1d", interval: str = "5m"):
+    def api_intraday(
+        request: Request,
+        symbol: str,
+        period: str = "1d",
+        interval: str = "5m",
+        live_data: LiveDataService = Depends(get_live_service),
+    ):
         try:
             key = f"bars:{symbol.upper()}:{period}:{interval}"
             return cached(
                 request, key, settings.bars_cache_ttl,
-                lambda: live.get_intraday(symbol, period=period, interval=interval),
+                lambda: live_data.get_intraday(symbol, period=period, interval=interval),
             )
         except Exception as e:
             logger.error("intraday failed for %s: %s", symbol, e)
-            return {"error": f"intraday failed: {e}"}
+            upstream_error(f"intraday failed: {e}")
 
     @app.get("/api/news")
-    def api_news(request: Request, symbols: str = Query(...), limit: int = 20):
-        sym_list = sorted({s.strip().upper() for s in symbols.split(",") if s.strip()})
+    def api_news(
+        request: Request,
+        symbols: str = Query(...),
+        limit: int = 20,
+        live_data: LiveDataService = Depends(get_live_service),
+    ):
+        sym_list = sorted(set(parse_symbols(symbols)))
         try:
             key = f"news:{','.join(sym_list)}:{limit}"
-            return cached(request, key, settings.news_cache_ttl, lambda: live.get_news(sym_list, limit=limit))
+            return cached(
+                request,
+                key,
+                settings.news_cache_ttl,
+                lambda: live_data.get_news(sym_list, limit=limit),
+            )
         except Exception as e:
             logger.error("news failed: %s", e)
-            return {"error": f"news failed: {e}"}
+            upstream_error(f"news failed: {e}")
 
     @app.get("/api/executions")
-    def api_executions(limit: int = 50):
+    def api_executions(limit: int = 50, live_data: LiveDataService = Depends(get_live_service)):
         try:
-            return live.get_executions(limit=limit)
+            return live_data.get_executions(limit=limit)
         except Exception as e:
             logger.error("executions failed: %s", e)
-            return {"error": f"executions failed: {e}"}
+            upstream_error(f"executions failed: {e}")
 
     @app.get("/api/positions")
-    def api_positions(request: Request):
+    def api_positions(app_bot: QuantBotApp = Depends(get_bot)):
         try:
-            positions = bot.repository.list_positions()
+            positions = app_bot.repository.list_positions()
             symbols = [str(p["symbol"]) for p in positions]
             prices = {
                 q["symbol"]: q.get("last")
@@ -367,7 +441,7 @@ def create_app(
                 qty, avg = float(p["quantity"]), float(p["avg_price"])
                 p["unrealized_pnl"] = round((float(last) - avg) * qty, 2) if last else None
                 p["market_value"] = round(float(last) * qty, 2) if last else None
-            state = bot.state_store.load_portfolio_state()
+            state = app_bot.state_store.load_portfolio_state()
             return {
                 "positions": positions,
                 "portfolio": {
@@ -376,15 +450,17 @@ def create_app(
                     "exposure": state.exposure,
                     "drawdown": state.drawdown,
                 } if state else None,
-                "last_cycle": bot.state_store.get("trader:last_cycle"),
+                "last_cycle": app_bot.state_store.get("trader:last_cycle"),
             }
         except Exception as e:
             logger.error("positions failed: %s\n%s", e, traceback.format_exc())
-            return {"error": f"positions failed: {e}"}
+            internal_error(f"positions failed: {e}")
 
     @app.get("/api/scanner")
     def api_scanner(symbols: str = Query(...), mode: str = "day"):
-        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if mode not in {"day", "swing"}:
+            bad_request("mode must be 'day' or 'swing'")
+        sym_list = parse_symbols(symbols)
         histories, errors = _fetch_histories(sym_list)
         setups = []
         for symbol, history in histories.items():
@@ -399,13 +475,18 @@ def create_app(
         return {"mode": mode, "setups": actionable + flat, "errors": errors}
 
     @app.get("/api/insights")
-    def api_insights(symbols: str = Query(...), news: bool = False, limit: int = 20):
-        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    def api_insights(
+        symbols: str = Query(...),
+        news: bool = False,
+        limit: int = 20,
+        live_data: LiveDataService = Depends(get_live_service),
+    ):
+        sym_list = parse_symbols(symbols)
         histories, errors = _fetch_histories(sym_list)
         sentiments: dict[str, dict] = {}
         if news:
             try:
-                sentiments = live.get_news(sym_list, limit=25).get("symbol_sentiment", {})
+                sentiments = live_data.get_news(sym_list, limit=25).get("symbol_sentiment", {})
             except Exception as exc:
                 errors["news"] = str(exc)
         engine = InsightEngine()
@@ -413,11 +494,11 @@ def create_app(
 
     @app.get("/api/heatmap")
     def api_heatmap(request: Request, symbols: str = Query(...)):
-        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        sym_list = parse_symbols(symbols)
         try:
             quotes = cached_quotes(request, sym_list)
         except Exception as exc:
-            return {"error": f"heatmap failed: {exc}"}
+            upstream_error(f"heatmap failed: {exc}")
         sectors = sector_map(sym_list)
         tiles = [
             {
@@ -433,16 +514,16 @@ def create_app(
         return {"tiles": tiles}
 
     @app.get("/api/analytics")
-    def api_analytics():
+    def api_analytics(app_bot: QuantBotApp = Depends(get_bot)):
         try:
-            positions = bot.repository.list_positions()
+            positions = app_bot.repository.list_positions()
             symbols = [str(p["symbol"]) for p in positions]
             prices = {
                 q["symbol"]: float(q["last"])
                 for q in (cached_quotes(None, symbols) if symbols else [])
                 if not q.get("error") and q.get("last")
             }
-            state = bot.state_store.load_portfolio_state()
+            state = app_bot.state_store.load_portfolio_state()
             equity = state.equity if state else settings.starting_equity
             return portfolio_analytics(
                 positions,
@@ -453,7 +534,25 @@ def create_app(
             )
         except Exception as e:
             logger.error("analytics failed: %s\n%s", e, traceback.format_exc())
-            return {"error": f"analytics failed: {e}"}
+            internal_error(f"analytics failed: {e}")
+
+    @app.get("/api/metals")
+    def api_metals(app_bot: QuantBotApp = Depends(get_bot)):
+        def cached_history(symbol: str) -> pd.DataFrame:
+            frame, _ = cache.get_or_fetch(
+                f"history:{symbol}",
+                settings.history_cache_ttl,
+                partial(app_bot.data_pipeline.fetch_history, symbol),
+            )
+            return frame
+
+        state = app_bot.state_store.load_portfolio_state()
+        drawdown = state.drawdown if state else 0.0
+        try:
+            return metals_snapshot(cached_history, regime_filter, drawdown=drawdown)
+        except Exception as e:
+            logger.error("metals snapshot failed: %s\n%s", e, traceback.format_exc())
+            internal_error(f"metals snapshot failed: {e}")
 
     @app.get("/api/morocco/universe")
     def api_morocco_universe():
@@ -468,8 +567,16 @@ def create_app(
     def api_morocco_calendar(year: int = 2026):
         return {
             "holidays": casablanca.market_calendar(year),
+            "sessions": session_calendar(year),
             "upcoming": casablanca.upcoming_holidays(),
             "status": venue_status("casablanca"),
+        }
+
+    @app.get("/api/morocco/macro")
+    def api_morocco_macro():
+        return {
+            **macro.macro_summary(),
+            "upcoming_events": macro.macro_events_upcoming(),
         }
 
     @app.get("/api/run/{symbol}")
@@ -478,7 +585,7 @@ def create_app(
 
     @app.get("/api/universe")
     def api_universe(symbols: str = Query(..., description="Comma-separated symbols")):
-        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        sym_list = parse_symbols(symbols)
         return _safe_universe(sym_list)
 
     @app.get("/")
@@ -492,6 +599,4 @@ def create_app(
 
 
 # Default application (used by `uvicorn quantbot.web:app` and the CLI)
-bot = QuantBotApp()
-live = LiveDataService(bot.settings, repository=bot.repository)
-app = create_app(bot=bot, live_service=live)
+app = create_app()

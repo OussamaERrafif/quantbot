@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
@@ -130,11 +132,12 @@ def trend_efficiency(prices: pd.Series, window: int = 20) -> pd.Series:
 
 def regime_weights(
     efficiency: float,
-    momentum_floor: float = 0.35,
-    momentum_ceiling: float = 0.75,
+    momentum_floor: float = 0.50,
+    momentum_ceiling: float = 0.80,
 ) -> tuple[float, float]:
     # Trending regime -> overweight momentum; choppy regime -> overweight mean reversion.
-    # Switches strategy weights, never strategy logic.
+    # Trend never drops below half the score (docs/08: momentum and carry dominate;
+    # mean reversion is a conditional overlay). Switches weights, never logic.
     clamped = min(max(efficiency, 0.0), 1.0)
     momentum_weight = momentum_floor + (momentum_ceiling - momentum_floor) * clamped
     return 1.0 - momentum_weight, momentum_weight
@@ -144,8 +147,8 @@ def ensemble_series(
     prices: pd.Series,
     mean_reversion_window: int = 20,
     momentum_lookback: int = 126,
-    mean_reversion_weight: float = 0.45,
-    momentum_weight: float = 0.55,
+    mean_reversion_weight: float = 0.35,
+    momentum_weight: float = 0.65,
     regime_adaptive: bool = True,
 ) -> pd.Series:
     clean = prices.astype(float)
@@ -158,7 +161,7 @@ def ensemble_series(
 
     if regime_adaptive:
         efficiency = trend_efficiency(clean, window=window).fillna(0.5)
-        momentum_weights = (0.35 + 0.40 * efficiency).clip(0.35, 0.75)
+        momentum_weights = (0.50 + 0.30 * efficiency).clip(0.50, 0.80)
         mean_reversion_weights = 1.0 - momentum_weights
         combined = mean_reversion_weights * mean_reversion + momentum_weights * momentum
     else:
@@ -269,6 +272,116 @@ def pairs_snapshot(
     return 0.0, 0.0
 
 
+def carry_basis_series(
+    future_prices: pd.Series,
+    spot_prices: pd.Series,
+    window: int = 126,
+) -> pd.Series:
+    """Carry proxy from the futures-vs-spot log basis, normalized to [-1, 1].
+
+    Without expiry data (docs/08 N1: proxy version until a term-structure feed
+    exists), the tradeable object is the basis *relative to its own history*:
+    unusually steep contango -> negative carry -> short bias; unusually narrow
+    or backwardated basis -> positive carry -> long bias.
+    """
+    aligned = pd.concat([future_prices, spot_prices], axis=1, keys=["f", "s"]).dropna().astype(float)
+    if len(aligned) < 3:
+        return pd.Series(dtype=float)
+
+    basis = np.log(aligned["f"] / aligned["s"])
+    window = max(3, min(window, len(basis)))
+    z = (basis - basis.rolling(window).mean()) / basis.rolling(window).std(ddof=0).replace(0.0, np.nan)
+    return (-z / 2.0).clip(-1.0, 1.0).fillna(0.0)
+
+
+def carry_basis_snapshot(
+    future_prices: pd.Series,
+    spot_prices: pd.Series,
+    window: int = 126,
+    threshold: float = 0.25,
+) -> tuple[SignalDirection, float]:
+    series = carry_basis_series(future_prices, spot_prices, window=window)
+    if series.empty:
+        return SignalDirection.FLAT, 0.0
+
+    score = float(series.iloc[-1])
+    if abs(score) < threshold:
+        return SignalDirection.FLAT, 0.0
+    direction = SignalDirection.LONG if score > 0 else SignalDirection.SHORT
+    return direction, min(1.0, abs(score))
+
+
+def relative_value_snapshot(
+    asset_a: pd.Series,
+    asset_b: pd.Series,
+    entry_z: float = 2.0,
+    residual_window: int = 63,
+    coint_window: int = 252,
+    significance: float = 0.05,
+    min_observations: int = 60,
+    correlation_floor: float = 0.30,
+) -> dict[str, Any]:
+    """Regime-gated relative value (docs/08 N3, gold-silver flagship).
+
+    Beyond plain pairs trading: (1) cointegration must be active on the
+    *trailing* window, not just the full sample; (2) the spread residual is
+    normalized by its conditional (rolling) volatility; (3) legs are sized by
+    rolling dollar-volatility parity, not the price ratio; (4) a correlation
+    breakdown blocks entry outright.
+
+    Returns legs in {-1, 0, +1} scaled by vol-parity, plus diagnostics.
+    """
+    import statsmodels.api as sm
+    from statsmodels.tsa.stattools import coint
+
+    flat: dict[str, Any] = {"leg_a": 0.0, "leg_b": 0.0, "active": False, "reason": "", "z": None}
+    aligned = pd.concat([asset_a, asset_b], axis=1, keys=["a", "b"]).dropna().astype(float)
+    if len(aligned) < min_observations:
+        return {**flat, "reason": "insufficient history"}
+
+    recent = aligned.tail(max(min_observations, coint_window))
+    returns = recent.pct_change().dropna()
+    correlation = float(returns["a"].corr(returns["b"]))
+    if not np.isfinite(correlation) or correlation < correlation_floor:
+        return {**flat, "reason": "correlation breakdown", "correlation": round(correlation, 3)}
+
+    _, pvalue, _ = coint(recent["a"], recent["b"])
+    if pvalue > significance:
+        return {**flat, "reason": "cointegration regime inactive", "coint_pvalue": round(float(pvalue), 4)}
+
+    log_a, log_b = np.log(recent["a"]), np.log(recent["b"])
+    beta = float(sm.OLS(log_a, sm.add_constant(log_b)).fit().params.iloc[1])
+    spread = log_a - beta * log_b
+
+    window = max(10, min(residual_window, len(spread) // 2))
+    conditional_vol = spread.rolling(window).std(ddof=0)
+    residual = (spread - spread.rolling(window).mean()) / conditional_vol.replace(0.0, np.nan)
+    z = residual.iloc[-1]
+    if pd.isna(z):
+        return {**flat, "reason": "residual not defined"}
+    z = float(z)
+
+    # Dollar-volatility parity: equal risk per leg, not equal notional
+    vol_a = float(returns["a"].std(ddof=0))
+    vol_b = float(returns["b"].std(ddof=0))
+    parity_b = vol_a / vol_b if vol_b > 0 else 1.0
+
+    detail = {
+        "active": True,
+        "z": round(z, 3),
+        "coint_pvalue": round(float(pvalue), 4),
+        "correlation": round(correlation, 3),
+        "hedge_beta": round(beta, 4),
+        "vol_parity_b": round(parity_b, 4),
+        "reason": "",
+    }
+    if z >= entry_z:  # spread rich: short A, long B
+        return {**detail, "leg_a": -1.0, "leg_b": +parity_b}
+    if z <= -entry_z:  # spread cheap: long A, short B
+        return {**detail, "leg_a": +1.0, "leg_b": -parity_b}
+    return {**detail, "leg_a": 0.0, "leg_b": 0.0, "reason": "residual inside entry band"}
+
+
 def stochastic_series(
     highs: pd.Series,
     lows: pd.Series,
@@ -330,8 +443,8 @@ def realized_vol_percentile(returns: pd.Series, window: int = 20, history: int =
 def ensemble_snapshot(
     mean_reversion: tuple[SignalDirection, float],
     momentum: tuple[SignalDirection, float],
-    mean_reversion_weight: float = 0.45,
-    momentum_weight: float = 0.55,
+    mean_reversion_weight: float = 0.35,
+    momentum_weight: float = 0.65,
 ) -> tuple[SignalDirection, float]:
     score = 0.0
 

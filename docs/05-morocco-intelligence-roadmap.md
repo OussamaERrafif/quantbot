@@ -35,10 +35,10 @@ products — while every layer stays venue-generic for international expansion.
 | Local scanners | Reuse day/swing/insights engines unchanged on BVC frames; add **liquidity gate** (min average daily traded value in MAD) because many BVC names trade thinly — a scanner that ignores liquidity produces untradeable plans | Critical (with feed) |
 | Top gainers/losers & sector heatmap | `/api/heatmap` already sector-aware; add `/api/morocco/movers` ranked by %change and traded value | High |
 | Liquidity analysis | Rolling ADV, spread proxy (high-low/close), zero-volume-day share; badge each instrument `liquid / medium / thin`; feed position-sizing caps | High |
-| Market calendar v2 | Add BVC-specific session changes (Ramadan schedule — the exchange shortens hours), earnings season windows, AGM/dividend dates | High |
+| Market calendar v2 | ✅ Ramadan 2026 expected shortened session is modeled and exposed via `/api/morocco/calendar`; remaining: earnings season windows, AGM/dividend dates | High |
 | Corporate actions tracker | Dividends (ex-date, amount, yield), splits, capital increases from official BVC/AMMC publications; overlay on charts and insights | High |
-| Central-bank & macro | Bank Al-Maghrib policy-rate decisions calendar + key indicators (HICP inflation, GDP, FX reserves) from BAM/HCP open data; macro regime tag on the Morocco dashboard | Medium |
-| Moroccan news & sentiment | Sources are French/Arabic (L'Economiste, Médias24, Boursenews, LeBoursier). Extend `sentiment.py` with a **French financial lexicon** first (highest coverage), Arabic later (needs different tokenizer/model — consider CamemBERT/AraBERT via the `ml` extra) | High (FR) / Medium (AR) |
+| Central-bank & macro | ✅ `markets/macro.py`: BAM Council calendar (expected quarterly dates), policy-rate history with easing/tightening regime tag, seeded BAM/HCP indicators (each with `as_of` + `source`); served via `/api/morocco/macro` and a macro card on the Morocco tab. Remaining: fetch live values from BAM/HCP open data instead of the maintained seed | Medium |
+| Moroccan news & sentiment | ✅ French financial lexicon shipped in `sentiment.py` (heuristic language detection, accent-aware tokenizer, elision handling); ✅ `MoroccanNewsProvider` ingests configurable press RSS feeds (`QB_MOROCCO_NEWS_FEEDS`: Boursenews, Médias24, LeBoursier) and tags headlines with BVC tickers via a catalog alias matcher; merged into `/api/news` when Moroccan symbols are requested. Remaining: Arabic (needs different tokenizer/model — consider CamemBERT/AraBERT via the `ml` extra) | High (FR ✅) / Medium (AR) |
 | Earnings intelligence | Semi-annual (not quarterly) reporting in Morocco: parse AMMC/company communiqués for revenue/net income deltas; insight: "results due", "beat/miss vs prior period" | Medium |
 | ETF/OPCVM coverage | Casablanca lists few ETFs; OPCVM (mutual funds) NAVs are published by ASFIM — weekly NAV tracking for the investor persona | Low-Medium |
 
@@ -53,8 +53,9 @@ products — while every layer stays venue-generic for international expansion.
   public APIs — near-term product is *intelligence + manual execution*, with
   the paper broker simulating BVC fills (T+2/T+3 settlement, price-limit
   bands ±10% static thresholds should be modeled).
-- **Localization**: French UI (doc 02), MAD formatting (`1 234,56 MAD`),
-  Africa/Casablanca-first clocks.
+- **Localization**: first bilingual Morocco tab labels and MAD formatting
+  (`1 234,56 MAD`) are shipped; remaining work is broader French UI coverage
+  outside the Morocco surfaces. Africa/Casablanca-first clocks are active.
 - **International expansion template**: everything above is expressed through
   `MarketVenue` + provider protocol + instrument catalog — adding Tunis (BVMT),
   Egypt (EGX), or Nigeria (NGX) is a data problem, not an architecture problem.
