@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from .app import QuantBotApp
@@ -22,6 +22,7 @@ from .intelligence.swing import swing_setup
 from .live import LiveDataService
 from .markets import casablanca, list_venues, sector_map, venue_status
 from .models import SignalDirection
+from .observability import MetricsRegistry, init_sentry
 from .security import SESSION_COOKIE, RateLimiter, redact_url, role_satisfies, sign_token, verify_token
 from .settings import Settings
 from .workflow import TradingWorkflow
@@ -32,7 +33,7 @@ STATIC = HERE / "static"
 logger = logging.getLogger("quantbot.web")
 
 # Paths reachable without a session when auth is enabled
-PUBLIC_PATHS = {"/", "/healthz", "/api/login", "/api/logout", "/api/me"}
+PUBLIC_PATHS = {"/", "/healthz", "/metrics", "/api/login", "/api/logout", "/api/me"}
 # Expensive endpoints get a per-IP rate limit regardless of auth
 HEAVY_PREFIXES = ("/api/run", "/api/universe", "/api/scanner", "/api/insights")
 
@@ -55,8 +56,10 @@ def create_app(
     workflow = TradingWorkflow(bot)
     live = live_service or LiveDataService(settings, repository=bot.repository)
     cache = TTLCache()
+    metrics = MetricsRegistry()
     login_limiter = RateLimiter(max_requests=5, window_seconds=60.0)
     heavy_limiter = RateLimiter(max_requests=30, window_seconds=60.0)
+    init_sentry(settings.sentry_dsn, environment=settings.environment)
 
     auth_secret = settings.auth_secret
     if settings.auth_enabled and not auth_secret:
@@ -89,10 +92,20 @@ def create_app(
     async def observability(request: Request, call_next):
         started = time.perf_counter()
         response = await call_next(request)
-        response.headers["X-Response-Time-Ms"] = f"{(time.perf_counter() - started) * 1000.0:.1f}"
+        elapsed = time.perf_counter() - started
+        response.headers["X-Response-Time-Ms"] = f"{elapsed * 1000.0:.1f}"
         cache_status = getattr(request.state, "cache_status", None)
         if cache_status:
             response.headers["X-Cache"] = cache_status
+            metrics.inc("quantbot_cache_requests_total", {"status": cache_status})
+
+        # Label by route template (e.g. /api/intraday/{symbol}), never raw
+        # paths, to keep metric cardinality bounded.
+        route = request.scope.get("route")
+        path_label = getattr(route, "path", None) or "unmatched"
+        labels = {"method": request.method, "path": path_label, "status": str(response.status_code)}
+        metrics.inc("quantbot_http_requests_total", labels)
+        metrics.observe("quantbot_http_request_duration_seconds", elapsed, {"path": path_label})
         return response
 
     @app.middleware("http")
@@ -172,6 +185,10 @@ def create_app(
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}
+
+    @app.get("/metrics")
+    def metrics_endpoint():
+        return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")
 
     # ------------------------------------------------------------- helpers
 

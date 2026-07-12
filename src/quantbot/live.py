@@ -180,25 +180,28 @@ class LiveDataService:
         return {"source": "local", "orders": self._local_orders(limit)}
 
     def _alpaca_orders(self, limit: int) -> list[dict[str, Any]]:
-        from alpaca_trade_api import REST
+        from alpaca.trading.client import TradingClient
+        from alpaca.trading.enums import QueryOrderStatus
+        from alpaca.trading.requests import GetOrdersRequest
 
-        api = REST(
-            self.settings.alpaca_api_key,
-            self.settings.alpaca_api_secret,
-            base_url=self.settings.alpaca_base_url,
-        )
-        orders = api.list_orders(status="all", limit=limit, nested=False)
+        paper = self.settings.paper_trading or "paper" in self.settings.alpaca_base_url
+        api = TradingClient(self.settings.alpaca_api_key, self.settings.alpaca_api_secret, paper=paper)
+        orders = api.get_orders(GetOrdersRequest(status=QueryOrderStatus.ALL, limit=limit, nested=False))
+
+        def _enum_str(value: Any) -> str:
+            return str(getattr(value, "value", value) or "")
+
         return [
             {
                 "id": str(getattr(order, "id", "")),
                 "symbol": getattr(order, "symbol", ""),
-                "side": getattr(order, "side", ""),
+                "side": _enum_str(getattr(order, "side", "")),
                 "quantity": _to_float(getattr(order, "qty", None)),
                 "filled_quantity": _to_float(getattr(order, "filled_qty", None)),
                 "filled_avg_price": _to_float(getattr(order, "filled_avg_price", None)),
-                "order_type": getattr(order, "type", ""),
+                "order_type": _enum_str(getattr(order, "order_type", "")),
                 "limit_price": _to_float(getattr(order, "limit_price", None)),
-                "status": getattr(order, "status", ""),
+                "status": _enum_str(getattr(order, "status", "")),
                 "created_at": str(getattr(order, "submitted_at", "")),
             }
             for order in orders

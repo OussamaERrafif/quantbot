@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     session_ttl_hours: int = Field(default=12, alias="QB_SESSION_TTL_HOURS")
     cookie_secure: bool = Field(default=False, alias="QB_COOKIE_SECURE")
 
+    # observability
+    log_json: bool = Field(default=False, alias="QB_LOG_JSON")
+    log_level: str = Field(default="INFO", alias="QB_LOG_LEVEL")
+    sentry_dsn: str = Field(default="", alias="QB_SENTRY_DSN")
+
     # server-side cache TTLs (seconds)
     quotes_cache_ttl: float = Field(default=8.0, alias="QB_QUOTES_CACHE_TTL")
     bars_cache_ttl: float = Field(default=30.0, alias="QB_BARS_CACHE_TTL")

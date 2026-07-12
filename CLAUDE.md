@@ -20,6 +20,7 @@ quantbot terminal live SPY QQQ NVDA --interval 15  # Bloomberg-style live termin
 quantbot trade SPY QQQ --interval 60  # real-time trading loop (quant ensemble + stochastic + sentiment)
 quantbot trade SPY --once      # single trade cycle, prints JSON decision summary
 quantbot scan SPY QQQ NVDA     # ranked insights (or --mode day / --mode swing for raw setups)
+quantbot backup --dest backups --keep 14  # online SQLite snapshot + state file, with retention
 quantbot web --port 8000       # live web dashboard (FastAPI + static/index.html)
 run_live.bat                   # Windows launcher: menu to pick web dashboard or live terminal
 run_live.bat web               # skip the menu (QB_PORT overrides port 8000)
@@ -78,7 +79,7 @@ All core types are `@dataclass(slots=True)`:
 
 Settings are Pydantic `BaseSettings` loaded from `.env` (see `.env.example`). Key vars: `ALPACA_API_KEY`, `ALPACA_API_SECRET`, `ALPACA_BASE_URL`, `DATABASE_URL` (default: `sqlite:///quantbot.db`), `REDIS_URL` (default: `redis://localhost:6379/0`). Risk knobs: `TARGET_ANNUAL_VOL` (0.12), `MAX_POSITION_SIZE` (0.10), `DAILY_LOSS_LIMIT` (0.02), `MAX_DRAWDOWN_LIMIT` (0.10), `MAX_LEVERAGE` (1.5), `STARTING_EQUITY` (10000), `MAX_GROSS_EXPOSURE` (1.0), `MAX_NET_EXPOSURE` (1.0), `MAX_SECTOR_EXPOSURE` (0.3), `REBALANCE_EVERY` (21). Data hierarchy: `PRIMARY_DATA_SOURCE` (yfinance), `FALLBACK_DATA_SOURCE` (alpaca) — fetched via `DataPipeline.fetch_history()`, which normalizes vendor column schemas.
 
-Web auth (off by default): `QB_AUTH_ENABLED`, `QB_AUTH_SECRET`, `QB_VIEWER_PASSWORD` / `QB_TRADER_PASSWORD` / `QB_ADMIN_PASSWORD` (role hierarchy viewer < trader < admin; run/universe endpoints need trader), `QB_SESSION_TTL_HOURS`, `QB_COOKIE_SECURE`. Server-side cache TTLs: `QB_QUOTES_CACHE_TTL` (8s), `QB_BARS_CACHE_TTL` (30s), `QB_NEWS_CACHE_TTL` (120s), `QB_HISTORY_CACHE_TTL` (900s).
+Web auth (off by default): `QB_AUTH_ENABLED`, `QB_AUTH_SECRET`, `QB_VIEWER_PASSWORD` / `QB_TRADER_PASSWORD` / `QB_ADMIN_PASSWORD` (role hierarchy viewer < trader < admin; run/universe endpoints need trader), `QB_SESSION_TTL_HOURS`, `QB_COOKIE_SECURE`. Server-side cache TTLs: `QB_QUOTES_CACHE_TTL` (8s), `QB_BARS_CACHE_TTL` (30s), `QB_NEWS_CACHE_TTL` (120s), `QB_HISTORY_CACHE_TTL` (900s). Observability: `QB_LOG_JSON`, `QB_LOG_LEVEL`, `QB_SENTRY_DSN` (needs `pip install -e .[monitoring]`); `/metrics` serves Prometheus text. Execution uses `alpaca-py` (the deprecated `alpaca-trade-api` is gone).
 
 Access via `from quantbot.settings import get_settings` (cached with `@lru_cache`).
 

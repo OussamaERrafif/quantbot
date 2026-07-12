@@ -145,7 +145,7 @@ def test_market_data_adapters_live_parsers_use_injected_clients() -> None:
             self.df = pd.DataFrame({"close": [100.0, 101.0]}, index=pd.RangeIndex(2))
 
     class FakeAlpacaClient:
-        def get_bars(self, symbol: str, timeframe: str, limit: int) -> FakeBars:
+        def get_stock_bars(self, symbol: str, timeframe: str, limit: int) -> FakeBars:
             return FakeBars()
 
     class FakeResponse:

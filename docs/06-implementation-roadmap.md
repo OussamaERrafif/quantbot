@@ -23,9 +23,9 @@ scoped to be shippable increments; within a phase, items are ordered by
 | 2.3 | ✅ Provider protocol (R1): `MarketDataProvider` + `YFinanceProvider` + `MarketauxNewsProvider` behind `data/providers.py`; venue registry; contract tests | 01-A1, 03-R1 | **Critical** | Shipped |
 | 2.4 | ✅ Alembic migrations (baseline + index revisions, legacy DBs auto-stamped); composite `(symbol, created_at)` indexes; unique `(symbol, timestamp)` bar upsert; windowed `list_signals(symbol, since, limit)`; SQLite WAL mode; startup runs `repository.migrate()` | 03-D1..D5,D7 | High | Shipped |
 | 2.5 | ✅ Traded snapshot now IS the last value of the backtested `ensemble_series` (R2 — research/live parity); `run_symbol` decomposed into snapshot/persist/route steps (R3); walk-forward fold logic deduplicated (R4) | 01-A5,A6 | High | Shipped |
-| 2.6 | Structured logging + Sentry + Prometheus counters (✅ `/healthz`, ✅ X-Response-Time-Ms timing header) | 01 §3 | High | Low-Med |
-| 2.7 | Migrate to `alpaca-py`; dependency lockfile + pip-audit in CI | 01-S7,S8 | Medium | Medium |
-| 2.8 | Backup/restore: nightly DB backup to object storage + runbook | 03-D8 | High (ops) | Low |
+| 2.6 | ✅ Structured JSON logging (`QB_LOG_JSON`), `/metrics` in Prometheus text format (requests, durations, cache hit/miss, uptime), optional Sentry via `QB_SENTRY_DSN` + `quantbot[monitoring]` extra, `/healthz`, timing headers | 01 §3 | High | Shipped |
+| 2.7 | ✅ Migrated to `alpaca-py` (broker, executions, historical bars); deprecated `alpaca-trade-api` removed (also fixes the msgpack install failure on Py3.11). Remaining: dependency lockfile + pip-audit in CI | 01-S7,S8 | Medium | Shipped (SDK) |
+| 2.8 | ✅ `quantbot backup` (SQLite online backup + state file, `--keep` retention) + docs/07-ops-runbook.md (restore steps, pg_dump guidance, monitoring alerts, deploy checklist). Remaining: wire cron/object-storage per deployment | 03-D8 | High (ops) | Shipped (tooling) |
 | 2.9 | Depends injection + proper HTTP error codes for data endpoints (✅ `create_app()` factory; auth/rate-limit errors use real status codes) | 03-R5 | Medium | Low |
 
 ## Phase 3 — Moroccan Market Launch (≈ 4–8 weeks, gated on data deal)

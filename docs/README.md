@@ -13,6 +13,7 @@ staying scalable for international expansion.
 | [04-trading-strategy-framework.md](04-trading-strategy-framework.md) | Trading strategy framework · new feature recommendations · AI insights design |
 | [05-morocco-intelligence-roadmap.md](05-morocco-intelligence-roadmap.md) | Moroccan market intelligence roadmap (data, features, compliance) |
 | [06-implementation-roadmap.md](06-implementation-roadmap.md) | Prioritized implementation roadmap across all workstreams |
+| [07-ops-runbook.md](07-ops-runbook.md) | Operations: auth setup, monitoring endpoints, backup/restore, cache tuning |
 
 ## What shipped alongside these docs (Phase 1)
 
